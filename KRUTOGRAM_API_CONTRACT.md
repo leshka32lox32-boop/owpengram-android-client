@@ -285,3 +285,17 @@ The backend now exposes an initial authenticated private-chat API. All routes re
 - `POST /chats/{chat_id}/read` records the member's latest read timestamp.
 
 New SQLite tables: `chats`, `chat_members`, and `messages`. Chat membership is checked server-side for reads and writes. These routes are a backend milestone only: Android's Telegram chat UI and MTProto data controllers are not yet connected to them. There is no WebSocket/live delivery, offline sync, attachments, group/channel API, edit/delete/forward/reaction API, or push notification integration yet.
+
+
+## Group chat API milestone
+
+All routes below require a valid Bearer session. Membership and owner/admin permissions are enforced by the backend.
+
+- `POST /groups` with `{"title":"Group","member_account_numbers":["+..."]}` creates a group; the creator becomes owner.
+- `GET /groups/{chat_id}/members` lists visible members and their roles.
+- `POST /groups/{chat_id}/members` with `{"member_account_numbers":["+..."]}` adds members (owner/admin only).
+- `PATCH /groups/{chat_id}` with `{"title":"New title"}` renames a group (owner/admin only).
+- `DELETE /groups/{chat_id}/members/{account_number}` removes a non-owner member (owner/admin only).
+- `POST /groups/{chat_id}/leave` lets a non-owner member leave.
+
+The existing `chats`, `chat_members`, and `messages` tables back groups; `chat_members.role` is added through a safe additive migration. The group creator receives the `owner` role. This is an initial group milestone: admin promotion/demotion, owner transfer, invite links, channels, group permissions, and Android screen wiring are not included yet.
