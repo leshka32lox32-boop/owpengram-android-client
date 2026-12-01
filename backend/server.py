@@ -13,7 +13,7 @@ from typing import Any
 import aiosqlite
 import phonenumbers
 import pycountry
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,9 @@ DB_PATH = Path(os.environ.get("KRUTOGRAM_DB_PATH", str(ROOT / "data" / "krutogra
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 PASSWORD_ITERATIONS = 250_000
 RANDOM_SUFFIX_DIGITS = 10
+AUTH_ATTEMPT_WINDOW_SECONDS = 15 * 60
+AUTH_MAX_ATTEMPTS = 8
+AUTH_BLOCK_SECONDS = 15 * 60
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -142,6 +145,14 @@ async def _ensure_schema() -> None:
             ON app_link_codes(user_id, expires_at)
         """)
         await con.execute("""
+            CREATE TABLE IF NOT EXISTS auth_attempts (
+                attempt_key TEXT PRIMARY KEY,
+                window_started_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                blocked_until INTEGER
+            )
+        """)
+        await con.execute("""
             CREATE TABLE IF NOT EXISTS app_sessions (
                 id TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL,
@@ -227,6 +238,44 @@ async def _ensure_schema() -> None:
             ON message_receipts(user_id, message_id)
         """)
         await con.commit()
+
+
+def _auth_attempt_key(scope: str, value: str) -> str:
+    normalized = f"{scope}:{value.strip().casefold()}".encode("utf-8")
+    return hashlib.sha256(normalized).hexdigest()
+
+
+async def _consume_auth_attempt(
+    con: aiosqlite.Connection, attempt_key: str, now: int | None = None
+) -> None:
+    current = now if now is not None else int(time.time())
+    cur = await con.execute(
+        "SELECT window_started_at, attempts, blocked_until FROM auth_attempts WHERE attempt_key=?",
+        (attempt_key,),
+    )
+    row = await cur.fetchone()
+    if row is not None and row[2] is not None and int(row[2]) > current:
+        raise HTTPException(status_code=429, detail="Слишком много попыток. Повтори позже.")
+    if row is None or current - int(row[0]) >= AUTH_ATTEMPT_WINDOW_SECONDS:
+        await con.execute(
+            "INSERT OR REPLACE INTO auth_attempts(attempt_key, window_started_at, attempts, blocked_until) VALUES (?, ?, 1, NULL)",
+            (attempt_key, current),
+        )
+        return
+    attempts = int(row[1]) + 1
+    blocked_until = current + AUTH_BLOCK_SECONDS if attempts > AUTH_MAX_ATTEMPTS else None
+    await con.execute(
+        "UPDATE auth_attempts SET attempts=?, blocked_until=? WHERE attempt_key=?",
+        (attempts, blocked_until, attempt_key),
+    )
+    if blocked_until is not None:
+        raise HTTPException(status_code=429, detail="Слишком много попыток. Повтори позже.")
+
+
+async def _clear_auth_attempt(
+    con: aiosqlite.Connection, attempt_key: str
+) -> None:
+    await con.execute("DELETE FROM auth_attempts WHERE attempt_key=?", (attempt_key,))
 
 
 async def _create_session_async(
@@ -462,19 +511,25 @@ async def register(data: RegisterRequest) -> dict[str, Any]:
 
 
 @app.post("/auth/login")
-async def login(data: LoginRequest) -> dict[str, Any]:
+async def login(data: LoginRequest, request: Request) -> dict[str, Any]:
     number = data.account_number.strip()
     if not number.startswith("+") or not number[1:].isdigit() or not 11 <= len(number[1:]) <= 13:
         raise HTTPException(status_code=422, detail="Некорректный номер аккаунта.")
+    client_ip = request.client.host if request.client is not None else "unknown"
+    attempt_key = _auth_attempt_key("login", f"{client_ip}:{number}")
 
     async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        await _consume_auth_attempt(con, attempt_key)
         cur = await con.execute("""
             SELECT user_id, app_password_hash
             FROM users WHERE account_number=?
         """, (number,))
         row = await cur.fetchone()
         if row is None or not _verify_password(data.password, row[1]):
+            await con.commit()
             raise HTTPException(status_code=401, detail="Неверный номер аккаунта или пароль.")
+        await _clear_auth_attempt(con, attempt_key)
         user_id = int(row[0])
         token, session_id, expires_at = await _create_session_async(
             con, user_id, data.device_label
