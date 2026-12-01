@@ -52,12 +52,10 @@ public final class KrutogramApiClient {
 
     public static final class Account {
         public final String krutoNumber;
-        public final long coins;
         public final String displayName;
 
         private Account(JSONObject json) throws JSONException {
             krutoNumber = json.getString("kruto_number");
-            coins = json.optLong("coins", 0L);
             displayName = json.optString("display_name", "");
         }
     }
