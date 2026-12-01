@@ -1,6 +1,7 @@
 package org.telegram.messenger.krutogram
 
 import android.content.Context
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.Assume.assumeTrue
 
 @RunWith(AndroidJUnit4::class)
 class KrutogramApiClientTest {
@@ -90,6 +92,19 @@ class KrutogramApiClientTest {
 
         assertFalse(preferences.contains("session_token"))
         assertNull(preferences.getString("session_token", null))
+    }
+
+    @Test
+    fun corruptEncryptedSessionIsRejectedAndCleared() {
+        assumeTrue("Android Keystore AES-GCM requires API 23+", Build.VERSION.SDK_INT >= 23)
+        preferences.edit()
+            .putString("session_token_ciphertext", "not-valid-base64-ciphertext")
+            .putString("session_token_iv", "not-valid-base64-iv")
+            .commit()
+
+        assertNull(client.getSessionToken())
+        assertFalse(preferences.contains("session_token_ciphertext"))
+        assertFalse(preferences.contains("session_token_iv"))
     }
 
     @Test
