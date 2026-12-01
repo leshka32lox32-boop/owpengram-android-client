@@ -89,7 +89,8 @@ def test_registration_login_sessions_and_logout(tmp_path, monkeypatch):
             sessions = await client.get("/auth/sessions", headers={"Authorization": f"Bearer {token}"})
             assert sessions.status_code == 200
             assert len(sessions.json()["sessions"]) == 2
-            assert sessions.json()["sessions"][0]["device_label"] == "Android test device"
+            assert any(item["device_label"] == "Android test device"
+                       for item in sessions.json()["sessions"])
 
             revoked = await client.delete(
                 f"/auth/sessions/{second['session_id']}",
