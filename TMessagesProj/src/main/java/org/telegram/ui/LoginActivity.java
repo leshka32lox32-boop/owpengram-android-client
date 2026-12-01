@@ -9977,6 +9977,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private final TextView statusView;
         private final TextView sessionView;
         private final TextView logoutView;
+        private String[] countryLabels = new String[0];
+        private String[] countryValues = new String[0];
+        private boolean countriesLoaded;
+        private boolean countriesLoading;
         private boolean registrationMode;
         private boolean requestPending;
         private boolean sessionChecked;
@@ -10006,8 +10010,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     android.text.InputType.TYPE_CLASS_PHONE);
             passwordField = createField(context, "Пароль", android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            callingCodeField = createField(context, "Код страны, например +44",
-                    android.text.InputType.TYPE_CLASS_PHONE);
+            callingCodeField = createField(context, "Выбрать страну",
+                    android.text.InputType.TYPE_CLASS_TEXT);
+            callingCodeField.setFocusable(false);
+            callingCodeField.setClickable(true);
+            callingCodeField.setOnClickListener(v -> showCountryPicker());
             linkCodeField = createField(context, "8-значный код от бота",
                     android.text.InputType.TYPE_CLASS_NUMBER);
 
@@ -10077,6 +10084,62 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     : "Вход в независимый аккаунт");
             modeToggle.setText(enabled ? "Уже есть аккаунт? Войти" : "Нет аккаунта? Создать");
             statusView.setText("");
+            if (enabled) loadCountries();
+        }
+
+        private void loadCountries() {
+            if (countriesLoaded || countriesLoading) return;
+            countriesLoading = true;
+            api.getCountries(new KrutogramApiClient.Callback<org.json.JSONArray>() {
+                @Override
+                public void onSuccess(org.json.JSONArray countries) {
+                    countriesLoading = false;
+                    ArrayList<String> labels = new ArrayList<>();
+                    ArrayList<String> values = new ArrayList<>();
+                    for (int i = 0; i < countries.length(); i++) {
+                        org.json.JSONObject item = countries.optJSONObject(i);
+                        if (item == null) continue;
+                        String name = item.optString("name", "");
+                        String code = item.optString("calling_code", "");
+                        if (name.isEmpty() || !code.matches("\\+[1-9][0-9]{0,2}")) continue;
+                        labels.add(name + " (" + code + ")");
+                        values.add(code);
+                    }
+                    countryLabels = labels.toArray(new String[0]);
+                    countryValues = values.toArray(new String[0]);
+                    countriesLoaded = countryLabels.length > 0;
+                    if (!countriesLoaded) {
+                        statusView.setText("Сервер не вернул список стран.");
+                    } else if (callingCodeField.length() == 0) {
+                        int preferred = values.indexOf("+44");
+                        if (preferred < 0) preferred = values.indexOf("+1");
+                        callingCodeField.setText(values.get(preferred < 0 ? 0 : preferred));
+                    }
+                }
+
+                @Override
+                public void onError(KrutogramApiClient.ApiException error) {
+                    countriesLoading = false;
+                    statusView.setText("Не удалось загрузить страны: " + error.getMessage());
+                }
+            });
+        }
+
+        private void showCountryPicker() {
+            if (countryLabels.length == 0) {
+                loadCountries();
+                statusView.setText("Загружаем список стран…");
+                return;
+            }
+            if (getParentActivity() == null) return;
+            new android.app.AlertDialog.Builder(getParentActivity())
+                    .setTitle("Выбери страну")
+                    .setItems(countryLabels, (dialog, which) -> {
+                        if (which >= 0 && which < countryValues.length) {
+                            callingCodeField.setText(countryValues[which]);
+                        }
+                    })
+                    .show();
         }
 
         @Override
