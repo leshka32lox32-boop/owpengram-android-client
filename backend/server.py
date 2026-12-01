@@ -265,6 +265,9 @@ async def _current_session(
 
 
 
+app = FastAPI(title="Krutogram API", version="1.0.0")
+
+
 class ChatSocketHub:
     """In-process WebSocket fanout; use a shared broker for multi-worker deployments."""
 
@@ -352,9 +355,6 @@ async def chat_websocket(websocket: WebSocket, chat_id: str) -> None:
         pass
     finally:
         chat_socket_hub.disconnect(chat_id, websocket)
-
-
-app = FastAPI(title="Krutogram API", version="1.0.0")
 
 
 @app.on_event("startup")
