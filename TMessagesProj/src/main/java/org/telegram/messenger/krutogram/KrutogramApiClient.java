@@ -276,6 +276,46 @@ public final class KrutogramApiClient {
         });
     }
 
+    /** Lists active sessions for the signed-in account. Token values are never returned. */
+    public void getSessions(Callback<org.json.JSONArray> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/auth/sessions", null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                org.json.JSONArray sessions = result.optJSONArray("sessions");
+                if (sessions == null) {
+                    deliverError(callback, "Сервер вернул список сессий в неизвестном формате.");
+                    return;
+                }
+                callback.onSuccess(sessions);
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                if (callback != null) callback.onError(error);
+            }
+        });
+    }
+
+    /** Revokes another session after the server verifies that it belongs to this account. */
+    public void revokeSession(String sessionId, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(sessionId) || sessionId.length() > 128
+                || !sessionId.matches("[A-Za-z0-9_-]+")) {
+            deliverError(callback, "Некорректный идентификатор сессии.");
+            return;
+        }
+        execute("DELETE", "/auth/sessions/" + sessionId, null, callback);
+    }
+
     /**
      * Revokes the current session on the server before clearing its local token.
      * If the network fails, the token is retained so the user can retry.
