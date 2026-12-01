@@ -40,6 +40,27 @@ The legacy root-level server.py returns account profile data without a session t
 
 First-time app registration uses an eight-digit Telegram bot `/link` code, expiring after five minutes. The user selects an international calling code; the server generates a globally unique synthetic account number by appending random digits. Later login uses that account number and app password. It is an account ID, not a real phone number, and does not use SMS or carrier services.
 
+## Stage 2 — Krutogram identity and server sessions (in progress)
+
+The identity/session layer is being hardened before the inherited Telegram login flow is replaced.
+
+Implemented on this branch:
+- Server-generated virtual international account numbers and the complete calling-code catalogue.
+- Password hashing with PBKDF2-HMAC-SHA256 and one-time bot-link-code registration.
+- Opaque random bearer tokens; only token hashes are stored server-side.
+- 30-day server sessions, authenticated `/auth/me`, session listing, per-session revocation and server-confirmed logout.
+- Android token persistence encrypted with Android Keystore on API 23+; API 21–22 keeps the token in memory only.
+- Android registration/login requests now identify the device model so sessions can be distinguished in the session list.
+- Persistent login-attempt throttling: eight failed attempts per account/IP window, followed by a 15-minute lockout.
+
+Still required before stage 2 can be called complete:
+- Wire the Krutogram API flow into the existing Telegram-style login screens without changing their visual language.
+- Restore and validate an existing Krutogram session at app startup.
+- Verify registration, login, restart/session restore, logout and revocation against the deployed Termux backend.
+- Add and run automated tests, then compile and test the Android app.
+
+The native login UI is **not yet connected** to this API, and the inherited Telegram/MTProto login remains active. No APK or end-to-end test is claimed.
+
 ## Messaging architecture
 
 Do not connect the inherited MTProto `ConnectionsManager` to the FastAPI REST API. They are incompatible protocols.
