@@ -1,0 +1,36 @@
+# Krutogram API backend
+
+This is the first independent FastAPI backend milestone for the Android client.
+
+## Included
+
+- Complete country/calling-code catalogue from phonenumbers and pycountry.
+- Server-generated virtual account numbers: selected international calling code plus 10 cryptographically random digits.
+- Unique database index and collision retry.
+- Telegram bot one-time link-code registration against the existing app_link_codes table.
+- Password hashing compatible with the existing PBKDF2-HMAC-SHA256 format.
+- Opaque bearer tokens; only SHA-256 token hashes are stored.
+- 30-day sessions, /auth/me, logout, session listing and per-device revocation.
+- Premium entitlement is returned as enabled for every account.
+- No KR-number namespace, KR coins, casino, betting or gambling features.
+
+## Existing Termux database compatibility
+
+The API uses data/krutogram.db beside the existing bot project by default. It adds account_number, country_calling_code and app_password_hash columns to the existing users table and creates app_sessions. It does not delete the legacy kruto_number column or rewrite existing records.
+
+Existing app users with an old password but no new account number can migrate by requesting a fresh Telegram /link code, selecting a country code, and entering their existing app password. Their existing password hash is retained. New app users set a password during registration.
+
+The old Telegram bot /link reply still needs to be changed to show only the one-time code and explain that the account number is assigned in the app. Do not display the old KR identifier.
+
+## Install and run
+
+From the existing Termux project root:
+
+    python -m pip install -r backend/requirements.txt
+    python -m uvicorn backend.server:app --host 127.0.0.1 --port 8000
+
+Keep the bot and API pointed at the same data/krutogram.db. For access from another device, bind to the intended network interface only behind HTTPS; do not expose plain HTTP publicly.
+
+## Important scope boundary
+
+This backend implements identity, country selection and session lifecycle only. Chats, groups, message sync, media, calls, contacts, gifts, Stars, Gram and admin operations still need their own server APIs and Android integration. No APK or device test is claimed.
