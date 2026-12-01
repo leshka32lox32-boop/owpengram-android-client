@@ -13,6 +13,9 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -63,6 +66,7 @@ public final class KrutogramApiClient {
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    private static final long MAX_ATTACHMENT_BYTES = 20L * 1024L * 1024L;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final OkHttpClient SOCKET_CLIENT = new OkHttpClient.Builder().pingInterval(25, java.util.concurrent.TimeUnit.SECONDS).build();
@@ -490,6 +494,173 @@ public final class KrutogramApiClient {
             return;
         }
         execute("POST", "/chats/" + chatId + "/messages", body, callback);
+    }
+
+
+    /** Uploads an image or document as a chat message with an optional caption. */
+    public void uploadAttachment(String chatId, File file, String caption,
+                                 Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (!isValidChatId(chatId) || file == null || !file.isFile()
+                || file.length() < 1 || file.length() > MAX_ATTACHMENT_BYTES) {
+            deliverError(callback, "Проверь чат и файл: размер должен быть от 1 байта до 20 МБ.");
+            return;
+        }
+        String safeCaption = caption == null ? "" : caption.trim();
+        if (safeCaption.length() > 4096) {
+            deliverError(callback, "Подпись не должна превышать 4096 символов.");
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String boundary = "----Krutogram" + java.util.UUID.randomUUID().toString().replace("-", "");
+                URL url = new URL(getBaseUrl() + "/chats/" + chatId + "/attachments");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(READ_TIMEOUT_MS);
+                connection.setDoOutput(true);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Authorization", "Bearer " + getSessionToken());
+                connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                connection.setChunkedStreamingMode(64 * 1024);
+
+                try (OutputStream output = connection.getOutputStream()) {
+                    String captionPart = "--" + boundary + "\r\n"
+                            + "Content-Disposition: form-data; name=\"caption\"\r\n"
+                            + "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+                            + safeCaption + "\r\n";
+                    output.write(captionPart.getBytes(StandardCharsets.UTF_8));
+
+                    String fileName = file.getName().replace("\"", "_")
+                            .replace("\r", "_").replace("\n", "_");
+                    String filePart = "--" + boundary + "\r\n"
+                            + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                            + "Content-Type: " + guessAttachmentMimeType(fileName) + "\r\n\r\n";
+                    output.write(filePart.getBytes(StandardCharsets.UTF_8));
+                    try (InputStream input = new FileInputStream(file)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    }
+                    output.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+                }
+
+                int status = connection.getResponseCode();
+                InputStream stream = status >= 200 && status < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                String responseText = readLimited(stream);
+                JSONObject response = responseText.isEmpty()
+                        ? new JSONObject() : new JSONObject(responseText);
+                if (status < 200 || status >= 300) {
+                    if (status == HttpURLConnection.HTTP_UNAUTHORIZED) clearLocalSession();
+                    String message = response.optString("detail",
+                            response.optString("message", "Не удалось отправить файл."));
+                    postError(callback, new ApiException(message, status));
+                } else {
+                    postSuccess(callback, response);
+                }
+            } catch (Exception error) {
+                postError(callback, new ApiException("Не удалось отправить файл в Krutogram.", -1, error));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    /** Downloads an attachment only after the server confirms chat membership. */
+    public void downloadAttachment(String chatId, String attachmentId, File destination,
+                                   Callback<File> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (!isValidChatId(chatId) || attachmentId == null
+                || !attachmentId.matches("[A-Fa-f0-9]{32}") || destination == null) {
+            deliverError(callback, "Некорректные параметры загрузки файла.");
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            File temporary = null;
+            try {
+                File parent = destination.getAbsoluteFile().getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                    throw new IOException("Не удалось создать папку для файла.");
+                }
+                temporary = new File(destination.getAbsolutePath() + ".part-"
+                        + java.util.UUID.randomUUID().toString().replace("-", ""));
+                URL url = new URL(getBaseUrl() + "/chats/" + chatId
+                        + "/attachments/" + attachmentId);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(READ_TIMEOUT_MS);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Authorization", "Bearer " + getSessionToken());
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    String errorText = readLimited(connection.getErrorStream());
+                    JSONObject errorJson = errorText.isEmpty()
+                            ? new JSONObject() : new JSONObject(errorText);
+                    if (status == HttpURLConnection.HTTP_UNAUTHORIZED) clearLocalSession();
+                    String message = errorJson.optString("detail", "Не удалось скачать файл.");
+                    postError(callback, new ApiException(message, status));
+                    return;
+                }
+                long total = 0;
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(temporary)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+                        if (total > MAX_ATTACHMENT_BYTES) {
+                            throw new IOException("Файл превышает лимит 20 МБ.");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                }
+                if (destination.exists() && !destination.delete()) {
+                    throw new IOException("Не удалось заменить существующий файл.");
+                }
+                if (!temporary.renameTo(destination)) {
+                    throw new IOException("Не удалось сохранить загруженный файл.");
+                }
+                postSuccess(callback, destination);
+            } catch (Exception error) {
+                if (temporary != null && temporary.exists()) temporary.delete();
+                postError(callback, new ApiException("Не удалось скачать файл из Krutogram.", -1, error));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private static String guessAttachmentMimeType(String fileName) {
+        String lower = fileName.toLowerCase(java.util.Locale.US);
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".txt")) return "text/plain";
+        if (lower.endsWith(".csv")) return "text/csv";
+        return "application/octet-stream";
+    }
+
+    private static boolean isValidChatId(String chatId) {
+        return chatId != null && chatId.length() > 0 && chatId.length() <= 64
+                && chatId.matches("[A-Za-z0-9_-]+");
     }
 
     /** Records that the current account has read the chat. */
