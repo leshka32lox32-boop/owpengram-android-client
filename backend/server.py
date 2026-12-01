@@ -244,6 +244,21 @@ async def _ensure_schema() -> None:
         """)
         await con.execute("CREATE INDEX IF NOT EXISTS idx_star_ledger_user_time ON star_ledger(user_id, created_at DESC)")
         await con.execute("""
+            CREATE TABLE IF NOT EXISTS gram_wallets (
+                user_id INTEGER PRIMARY KEY,
+                balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0),
+                updated_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS gram_ledger (
+                entry_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                delta INTEGER NOT NULL, reason TEXT NOT NULL,
+                reference_id TEXT, created_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("CREATE INDEX IF NOT EXISTS idx_gram_ledger_user_time ON gram_ledger(user_id, created_at DESC)")
+        await con.execute("""
             CREATE TABLE IF NOT EXISTS gift_catalog (
                 gift_id TEXT PRIMARY KEY, name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '🎁',
@@ -291,6 +306,15 @@ async def _ensure_schema() -> None:
                 await con.execute("""
                     INSERT INTO star_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
                     VALUES (?, ?, 500, 'welcome_bonus', NULL, ?)
+                """, (uuid.uuid4().hex, int(existing_user_id), int(time.time())))
+            gram_wallet = await con.execute("""
+                INSERT OR IGNORE INTO gram_wallets(user_id, balance, updated_at)
+                VALUES (?, 1000, ?)
+            """, (int(existing_user_id), int(time.time())))
+            if gram_wallet.rowcount == 1:
+                await con.execute("""
+                    INSERT INTO gram_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
+                    VALUES (?, ?, 1000, 'welcome_bonus', NULL, ?)
                 """, (uuid.uuid4().hex, int(existing_user_id), int(time.time())))
         await con.execute("""
             CREATE TABLE IF NOT EXISTS message_reactions (
@@ -642,6 +666,15 @@ async def register(data: RegisterRequest, request: Request) -> dict[str, Any]:
             await con.execute("""
                 INSERT INTO star_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
                 VALUES (?, ?, 500, 'welcome_bonus', NULL, ?)
+            """, (uuid.uuid4().hex, user_id, int(time.time())))
+        gram_wallet = await con.execute("""
+            INSERT OR IGNORE INTO gram_wallets(user_id, balance, updated_at)
+            VALUES (?, 1000, ?)
+        """, (user_id, int(time.time())))
+        if gram_wallet.rowcount == 1:
+            await con.execute("""
+                INSERT INTO gram_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
+                VALUES (?, ?, 1000, 'welcome_bonus', NULL, ?)
             """, (uuid.uuid4().hex, user_id, int(time.time())))
         await _clear_auth_attempt(con, attempt_key)
         token, session_id, expires_at = await _create_session_async(
@@ -1378,23 +1411,93 @@ class TransferCollectibleRequest(BaseModel):
     recipient_account_number: str = Field(min_length=12, max_length=16)
 
 
+class WalletTransferRequest(BaseModel):
+    recipient_account_number: str = Field(min_length=12, max_length=16)
+    currency: str = Field(min_length=1, max_length=16)
+    amount: int = Field(gt=0, le=1_000_000_000_000_000_000)
+
+
 @app.get("/wallet")
 async def get_wallet(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
     user_id = int(session["user_id"])
     async with aiosqlite.connect(DB_PATH) as con:
         cur = await con.execute("SELECT balance FROM star_wallets WHERE user_id=?", (user_id,))
-        wallet = await cur.fetchone()
-        if wallet is None:
-            raise HTTPException(status_code=404, detail="Кошелёк Stars не найден.")
+        stars = await cur.fetchone()
+        cur = await con.execute("SELECT balance FROM gram_wallets WHERE user_id=?", (user_id,))
+        gram = await cur.fetchone()
+        if stars is None or gram is None:
+            raise HTTPException(status_code=404, detail="Кошелёк не найден.")
         cur = await con.execute("""
-            SELECT entry_id, delta, reason, reference_id, created_at
-            FROM star_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 50
-        """, (user_id,))
+            SELECT 'STARS' AS currency, entry_id, delta, reason, reference_id, created_at
+            FROM star_ledger WHERE user_id=?
+            UNION ALL
+            SELECT 'GRAM' AS currency, entry_id, delta, reason, reference_id, created_at
+            FROM gram_ledger WHERE user_id=?
+            ORDER BY created_at DESC LIMIT 50
+        """, (user_id, user_id))
         rows = await cur.fetchall()
-    return {"success": True, "currency": "STARS", "balance": int(wallet[0]), "history": [{
-        "id": row[0], "delta": int(row[1]), "reason": row[2],
-        "reference_id": row[3], "created_at": _iso_now(row[4]),
-    } for row in rows]}
+    history = [{
+        "currency": row[0], "id": row[1], "delta": int(row[2]), "reason": row[3],
+        "reference_id": row[4], "created_at": _iso_now(row[5]),
+    } for row in rows]
+    return {
+        "success": True,
+        "currency": "STARS",
+        "balance": int(stars[0]),
+        "history": [item for item in history if item["currency"] == "STARS"],
+        "balances": {"STARS": int(stars[0]), "GRAM": int(gram[0])},
+        "transactions": history,
+    }
+
+
+@app.post("/wallet/transfer")
+async def transfer_wallet_currency(
+    data: WalletTransferRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    currency = data.currency.strip().upper()
+    if currency not in ("STARS", "GRAM"):
+        raise HTTPException(status_code=422, detail="Поддерживаются только Stars и Gram.")
+    sender_id = int(session["user_id"])
+    now = int(time.time())
+    reference = uuid.uuid4().hex
+    async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        cur = await con.execute(
+            "SELECT user_id FROM users WHERE account_number=?",
+            (data.recipient_account_number.strip(),),
+        )
+        recipient = await cur.fetchone()
+        if recipient is None:
+            await con.rollback()
+            raise HTTPException(status_code=404, detail="Аккаунт получателя не найден.")
+        recipient_id = int(recipient[0])
+        if recipient_id == sender_id:
+            await con.rollback()
+            raise HTTPException(status_code=400, detail="Нельзя переводить валюту самому себе.")
+        table = "star_wallets" if currency == "STARS" else "gram_wallets"
+        ledger = "star_ledger" if currency == "STARS" else "gram_ledger"
+        cur = await con.execute(
+            f"UPDATE {table} SET balance=balance-?, updated_at=? WHERE user_id=? AND balance>=?",
+            (data.amount, now, sender_id, data.amount),
+        )
+        if cur.rowcount != 1:
+            await con.rollback()
+            raise HTTPException(status_code=409, detail="Недостаточно средств.")
+        await con.execute(
+            f"UPDATE {table} SET balance=balance+?, updated_at=? WHERE user_id=?",
+            (data.amount, now, recipient_id),
+        )
+        await con.executemany(f"""
+            INSERT INTO {ledger}(entry_id, user_id, delta, reason, reference_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, [
+            (uuid.uuid4().hex, sender_id, -data.amount, "transfer_out", reference, now),
+            (uuid.uuid4().hex, recipient_id, data.amount, "transfer_in", reference, now),
+        ])
+        await con.commit()
+    refreshed = await get_wallet(session)
+    return {"success": True, "reference_id": reference, "balances": refreshed["balances"]}
 
 
 @app.get("/gifts/catalog")
