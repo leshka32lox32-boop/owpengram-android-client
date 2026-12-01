@@ -4,7 +4,7 @@ Krutogram does **not** use a `KR-` prefix or a special KR-number namespace. Each
 
 # Krutogram Android API integration
 
-This document records the actual authentication contract found in the user's existing Krutogram backend source, plus the remaining gaps for a native messenger client.
+This document defines the target API contract for the independent Krutogram messenger and records the migration gaps. The currently reviewed backend is legacy: it still uses the old identifier field, does not expose the country catalogue, and does not issue secure session tokens. The target contract below is not implemented server-side yet.
 
 ## API routes and implementation status
 
@@ -31,7 +31,7 @@ JSON request:
 }
 ```
 
-The one-time link code is issued by the Telegram bot's `/link` flow, is tied to the user who requested it, expires after five minutes, and is marked used after successful registration. The client sends the selected international calling code; the server generates and returns the final synthetic account number.
+The one-time link code is issued by the Telegram bot's `/link` flow, is tied to the user who requested it, expires after five minutes, and is marked used after successful registration. The client sends the selected international calling code; the server generates and returns the final synthetic account number. This is a required backend migration; the legacy backend does not yet implement this request/response shape.
 
 Success response:
 ```json
