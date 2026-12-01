@@ -32,11 +32,9 @@ def _country_catalogue() -> list[dict[str, str]]:
             if region == "001":
                 continue
             country = pycountry.countries.get(alpha_2=region)
-            if country is None:
-                continue
             countries.append({
                 "iso2": region,
-                "name": country.name,
+                "name": country.name if country is not None else region,
                 "calling_code": f"+{calling_code}",
             })
     countries.sort(key=lambda item: (item["name"].casefold(), item["iso2"]))
