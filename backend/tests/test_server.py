@@ -301,3 +301,89 @@ def test_websocket_hub_only_sends_to_current_chat_members(tmp_path, monkeypatch)
         api.chat_socket_hub.disconnect("socket-chat", member_socket)
 
     run(scenario())
+
+def test_chat_attachment_upload_download_and_membership(tmp_path, monkeypatch):
+    async def scenario():
+        db_path = tmp_path / "krutogram-attachments.db"
+        media_dir = tmp_path / "media"
+        monkeypatch.setattr(api, "DB_PATH", db_path)
+        monkeypatch.setenv("KRUTOGRAM_MEDIA_DIR", str(media_dir))
+        await api._ensure_schema()
+        async with aiosqlite.connect(db_path) as con:
+            await con.executemany(
+                "INSERT INTO users(user_id, username, display_name) VALUES (?, ?, ?)",
+                [(301, "alice_media", "Alice"), (302, "bob_media", "Bob"),
+                 (303, "eve_media", "Eve")],
+            )
+            await con.executemany(
+                "INSERT INTO app_link_codes(code, user_id, expires_at, used) VALUES (?, ?, ?, 0)",
+                [("30103010", 301, 4_000_000_000), ("30203020", 302, 4_000_000_000),
+                 ("30303030", 303, 4_000_000_000)],
+            )
+            await con.commit()
+
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async def register(code):
+                response = await client.post("/auth/register", json={
+                    "country_calling_code": "+44",
+                    "code": code,
+                    "password": "secure-test-password",
+                })
+                assert response.status_code == 200
+                return response.json()
+
+            alice = await register("30103010")
+            bob = await register("30203020")
+            eve = await register("30303030")
+            ah = {"Authorization": f"Bearer {alice['access_token']}"}
+            bh = {"Authorization": f"Bearer {bob['access_token']}"}
+            eh = {"Authorization": f"Bearer {eve['access_token']}"}
+
+            chat_response = await client.post(
+                "/chats", headers=ah,
+                json={"peer_account_number": bob["account"]["account_number"]},
+            )
+            assert chat_response.status_code == 200
+            chat_id = chat_response.json()["chat"]["id"]
+
+            png = b"\x89PNG\r\n\x1a\n" + b"minimal-test-image"
+            uploaded = await client.post(
+                f"/chats/{chat_id}/attachments",
+                headers=ah,
+                data={"caption": "test image"},
+                files={"file": ("photo.png", png, "image/png")},
+            )
+            assert uploaded.status_code == 200
+            payload = uploaded.json()
+            attachment = payload["attachment"]
+            assert attachment["name"] == "photo.png"
+            assert attachment["media_type"] == "image/png"
+            assert attachment["size_bytes"] == len(png)
+
+            history = await client.get(f"/chats/{chat_id}/messages", headers=bh)
+            assert history.status_code == 200
+            message = history.json()["messages"][0]
+            assert message["body"] == "test image"
+            assert message["attachment"]["id"] == attachment["id"]
+
+            downloaded = await client.get(
+                f"/chats/{chat_id}/attachments/{attachment['id']}", headers=bh,
+            )
+            assert downloaded.status_code == 200
+            assert downloaded.content == png
+            assert downloaded.headers["x-content-type-options"] == "nosniff"
+
+            forbidden = await client.get(
+                f"/chats/{chat_id}/attachments/{attachment['id']}", headers=eh,
+            )
+            assert forbidden.status_code == 404
+
+            rejected = await client.post(
+                f"/chats/{chat_id}/attachments",
+                headers=ah,
+                files={"file": ("payload.exe", b"MZ-not-an-image", "application/octet-stream")},
+            )
+            assert rejected.status_code == 415
+
+    run(scenario())
