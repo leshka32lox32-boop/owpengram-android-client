@@ -13,7 +13,7 @@ from typing import Any
 import aiosqlite
 import phonenumbers
 import pycountry
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -262,6 +262,81 @@ async def _current_session(
     if row is None or row[3] is not None or row[2] <= int(time.time()):
         raise HTTPException(status_code=401, detail="Сессия недействительна или истекла.")
     return {"session_id": row[0], "user_id": row[1]}
+
+
+
+class ChatSocketHub:
+    """In-process WebSocket fanout; use a shared broker for multi-worker deployments."""
+
+    def __init__(self) -> None:
+        self.connections: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, chat_id: str, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self.connections.setdefault(chat_id, set()).add(websocket)
+
+    def disconnect(self, chat_id: str, websocket: WebSocket) -> None:
+        peers = self.connections.get(chat_id)
+        if peers is not None:
+            peers.discard(websocket)
+            if not peers:
+                self.connections.pop(chat_id, None)
+
+    async def publish(self, chat_id: str, event: dict[str, Any]) -> None:
+        peers = list(self.connections.get(chat_id, set()))
+        for peer in peers:
+            try:
+                await peer.send_json(event)
+            except Exception:
+                self.disconnect(chat_id, peer)
+
+
+chat_socket_hub = ChatSocketHub()
+
+
+async def _websocket_session(websocket: WebSocket) -> dict[str, Any] | None:
+    token = websocket.query_params.get("token", "")
+    if not token or len(token) > 512:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT id, user_id, expires_at, revoked_at
+            FROM app_sessions WHERE token_hash=?
+        """, (token_hash,))
+        row = await cur.fetchone()
+    if row is None or row[3] is not None or row[2] <= int(time.time()):
+        return None
+    return {"session_id": row[0], "user_id": int(row[1])}
+
+
+@app.websocket("/ws/chats/{chat_id}")
+async def chat_websocket(websocket: WebSocket, chat_id: str) -> None:
+    if not chat_id or len(chat_id) > 64:
+        await websocket.close(code=4404)
+        return
+    session = await _websocket_session(websocket)
+    if session is None:
+        await websocket.close(code=4401)
+        return
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute(
+            "SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?",
+            (chat_id, session["user_id"]),
+        )
+        if await cur.fetchone() is None:
+            await websocket.close(code=4404)
+            return
+    await chat_socket_hub.connect(chat_id, websocket)
+    try:
+        await websocket.send_json({"type": "connected", "chat_id": chat_id})
+        while True:
+            # Client pings keep the connection alive; server events are pushed independently.
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        chat_socket_hub.disconnect(chat_id, websocket)
 
 
 app = FastAPI(title="Krutogram API", version="1.0.0")
@@ -606,10 +681,12 @@ async def send_message(
             VALUES (?, ?, ?, ?, ?)
         """, (message_id, chat_id, int(session["user_id"]), body, now))
         await con.commit()
-    return {"success": True, "message": {
+    message = {
         "id": message_id, "chat_id": chat_id, "sender_id": int(session["user_id"]),
         "body": body, "created_at": _iso_now(now), "status": "sent",
-    }}
+    }
+    await chat_socket_hub.publish(chat_id, {"type": "message.new", "message": message})
+    return {"success": True, "message": message}
 
 
 @app.post("/chats/{chat_id}/read")
@@ -647,6 +724,9 @@ async def edit_message(
         await con.commit()
         if cur.rowcount != 1:
             raise HTTPException(status_code=404, detail="Сообщение не найдено или нельзя редактировать.")
+    event_message = {"id": message_id, "chat_id": chat_id, "body": body,
+                     "edited_at": _iso_now(now), "sender_id": int(session["user_id"])}
+    await chat_socket_hub.publish(chat_id, {"type": "message.edited", "message": event_message})
     return {"success": True, "message": {"id": message_id, "body": body, "edited_at": _iso_now(now)}}
 
 
@@ -666,6 +746,9 @@ async def delete_message(
         await con.commit()
         if cur.rowcount != 1:
             raise HTTPException(status_code=404, detail="Сообщение не найдено или нельзя удалить.")
+    await chat_socket_hub.publish(chat_id, {"type": "message.deleted",
+                                            "message_id": message_id,
+                                            "chat_id": chat_id})
     return {"success": True}
 
 
@@ -694,10 +777,11 @@ async def forward_message(
             VALUES (?, ?, ?, ?, ?, ?)
         """, (new_id, data.target_chat_id, user_id, row[0], now, message_id))
         await con.commit()
-    return {"success": True, "message": {
-        "id": new_id, "chat_id": data.target_chat_id, "sender_id": user_id,
-        "body": row[0], "created_at": _iso_now(now), "forwarded": True,
-    }}
+    message = {"id": new_id, "chat_id": data.target_chat_id, "sender_id": user_id,
+               "body": row[0], "created_at": _iso_now(now), "forwarded": True,
+               "forwarded_from_id": message_id}
+    await chat_socket_hub.publish(data.target_chat_id, {"type": "message.new", "message": message})
+    return {"success": True, "message": message}
 
 
 @app.post("/chats/{chat_id}/messages/{message_id}/reactions")
