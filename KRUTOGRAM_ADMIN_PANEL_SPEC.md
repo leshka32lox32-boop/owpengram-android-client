@@ -1,0 +1,89 @@
+# Krutogram Admin Panel — implementation specification
+
+## Status
+
+This is the required product and engineering specification for the Krutogram administration panel. It is not presented as an implemented or working admin panel yet: the currently documented FastAPI backend exposes health and account registration/login only, and has no admin API, roles, or authenticated sessions.
+
+## Product goals
+
+Provide a separate, owner-controlled administration area for operating Krutogram without exposing privileged controls to ordinary accounts.
+
+## Navigation
+
+1. **Overview**
+   - total accounts, active accounts, issued KR identifiers, registration activity;
+   - API and bot health;
+   - recent security and system events.
+2. **Users**
+   - search by KR identifier, username, internal user ID;
+   - inspect account status, creation date, balances and linked identifiers;
+   - suspend/restore accounts with a mandatory reason;
+   - inspect active sessions and revoke them.
+3. **KR economy**
+   - inspect balances and transaction history;
+   - issue or remove KR only through a ledger transaction with an operator, reason and idempotency key;
+   - configure number issuance pricing and free-number limits;
+   - never edit a balance silently or directly in the database.
+4. **KR identifiers**
+   - inspect issued identifiers and ownership;
+   - review issuance history and bot-originated requests;
+   - revoke or reassign only through an audited workflow.
+5. **Moderation**
+   - review reports and account restrictions;
+   - apply time-limited restrictions with reason and expiry;
+   - preserve an appeal/review trail.
+6. **Logs and investigation**
+   - searchable audit log for admin actions, auth events and relevant system errors;
+   - correlate events by account and request ID;
+   - redact passwords, bot tokens, session tokens and other secrets.
+7. **System / bot**
+   - API and bot health, queue status, configuration status;
+   - safe operational controls such as maintenance mode and bot pause/resume;
+   - never display secret values in the UI.
+
+## Authorization and security requirements
+
+- Admin access is server-authorized; hiding a button in Android is not authorization.
+- Use explicit roles: owner, administrator, moderator, support, read-only auditor.
+- Require a separate admin grant; a normal Krutogram account must not become an admin by changing a client-side preference.
+- Require a fresh authenticated admin session for sensitive operations; support session expiry, revocation and device/session inventory.
+- Enforce least privilege per endpoint and per action.
+- Require a reason for sensitive actions and write an immutable audit event.
+- Use HTTPS for all remote API traffic, rate limits, CSRF protection for any browser-based panel, and safe input validation.
+- Never put admin credentials, bot tokens, signing keys or server secrets in the Android APK or repository.
+- Use confirmation steps for destructive or financial actions; make balance changes append-only ledger entries with before/after values.
+- Log actor ID, action, target ID, timestamp, request ID, outcome and reason; never log passwords or bearer tokens.
+
+## Backend API milestones
+
+The current API contract has no session token and no admin routes. Before the panel can be functional, implement:
+
+- session creation, expiry, rotation and revocation;
+- server-side role and permission records;
+- `GET /admin/overview`;
+- `GET /admin/users` and `GET /admin/users/{id}`;
+- `POST /admin/users/{id}/suspend` and `POST /admin/users/{id}/restore`;
+- `GET /admin/ledger` and `POST /admin/ledger/adjustments`;
+- `GET /admin/identifiers`;
+- `GET /admin/audit-log`;
+- `GET /admin/system/health`;
+- `POST /admin/system/maintenance` and controlled bot operations.
+
+Every endpoint must enforce permissions on the server, validate input, rate-limit requests and emit audit events. These are proposed routes, not existing endpoints.
+
+## Android integration
+
+- Add a dedicated native Admin section, separate from normal Settings.
+- Show it only when the server confirms the current account has an admin role.
+- Keep authorization checks on every API call; client-side visibility is only presentation.
+- Use paginated lists, search, detail screens and explicit confirmation dialogs.
+- Show read-only overview first; enable mutations only after the backend permission and audit infrastructure is live.
+
+## Acceptance criteria
+
+- A regular account cannot access any admin endpoint, even by manually crafting HTTP requests.
+- Each privileged action is permission-checked and audited server-side.
+- Admin sessions can be revoked independently.
+- KR balance changes are ledger-backed, traceable and idempotent.
+- Secrets never appear in logs, client bundles or API responses.
+- UI clearly distinguishes unavailable backend features from working controls.
