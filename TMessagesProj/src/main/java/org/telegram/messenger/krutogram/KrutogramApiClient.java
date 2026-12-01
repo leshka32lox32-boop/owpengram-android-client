@@ -658,11 +658,6 @@ public final class KrutogramApiClient {
         return "application/octet-stream";
     }
 
-    private static boolean isValidChatId(String chatId) {
-        return chatId != null && chatId.length() > 0 && chatId.length() <= 64
-                && chatId.matches("[A-Za-z0-9_-]+");
-    }
-
     /** Records that the current account has read the chat. */
     public void markChatRead(String chatId, Callback<JSONObject> callback) {
         if (callback == null) return;
