@@ -9,6 +9,10 @@ on:
       - krutogram/core-bootstrap
   workflow_dispatch:
 
+concurrency:
+  group: krutogram-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
