@@ -9976,6 +9976,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private final TextView modeToggle;
         private final TextView statusView;
         private final TextView sessionView;
+        private final TextView sessionsView;
         private final TextView logoutView;
         private String[] countryLabels = new String[0];
         private String[] countryValues = new String[0];
@@ -10044,6 +10045,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             sessionView.setGravity(Gravity.CENTER);
             sessionView.setVisibility(GONE);
             addView(sessionView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 0));
+
+            sessionsView = new TextView(context);
+            sessionsView.setText("Управление устройствами");
+            sessionsView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            sessionsView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            sessionsView.setGravity(Gravity.CENTER);
+            sessionsView.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(6));
+            sessionsView.setVisibility(GONE);
+            sessionsView.setOnClickListener(v -> showSessions());
+            addView(sessionsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             logoutView = new TextView(context);
             logoutView.setText("Выйти из Krutogram");
@@ -10159,6 +10170,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         sessionView.setText("Вы вошли: " + account.accountNumber);
                         sessionView.setVisibility(VISIBLE);
                         logoutView.setVisibility(VISIBLE);
+                        sessionsView.setVisibility(VISIBLE);
                         statusView.setText("Сессия Krutogram активна.");
                         accountField.setText(account.accountNumber);
                     }
@@ -10212,6 +10224,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     sessionView.setText("Вы вошли: " + account.accountNumber);
                     sessionView.setVisibility(VISIBLE);
                     logoutView.setVisibility(VISIBLE);
+                    sessionsView.setVisibility(VISIBLE);
                     statusView.setText("Авторизация Krutogram подтверждена сервером. Подключение чатов к этому аккаунту — следующий этап.");
                 }
 
@@ -10224,6 +10237,69 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             };
         }
 
+        private void showSessions() {
+            if (getParentActivity() == null) return;
+            statusView.setText("Загружаем список устройств…");
+            api.getSessions(new KrutogramApiClient.Callback<org.json.JSONArray>() {
+                @Override
+                public void onSuccess(org.json.JSONArray sessions) {
+                    ArrayList<String> labels = new ArrayList<>();
+                    ArrayList<String> ids = new ArrayList<>();
+                    ArrayList<Boolean> current = new ArrayList<>();
+                    for (int i = 0; i < sessions.length(); i++) {
+                        org.json.JSONObject item = sessions.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = item.optString("id", "");
+                        String device = item.optString("device_label", "Неизвестное устройство");
+                        boolean isCurrent = item.optBoolean("current", false);
+                        if (id.isEmpty()) continue;
+                        ids.add(id);
+                        current.add(isCurrent);
+                        labels.add(device + (isCurrent ? " — это устройство" : " — завершить"));
+                    }
+                    statusView.setText("Активных сессий: " + ids.size());
+                    if (labels.isEmpty()) {
+                        statusView.setText("Активных сессий не найдено.");
+                        return;
+                    }
+                    String[] items = labels.toArray(new String[0]);
+                    new android.app.AlertDialog.Builder(getParentActivity())
+                            .setTitle("Устройства Krutogram")
+                            .setItems(items, (dialog, which) -> {
+                                if (which < 0 || which >= ids.size() || current.get(which)) return;
+                                String selectedId = ids.get(which);
+                                String selectedLabel = labels.get(which);
+                                new android.app.AlertDialog.Builder(getParentActivity())
+                                        .setTitle("Завершить сессию?")
+                                        .setMessage(selectedLabel)
+                                        .setNegativeButton("Отмена", null)
+                                        .setPositiveButton("Завершить", (confirmDialog, action) -> {
+                                            api.revokeSession(selectedId, new KrutogramApiClient.Callback<org.json.JSONObject>() {
+                                                @Override
+                                                public void onSuccess(org.json.JSONObject result) {
+                                                    statusView.setText("Сессия устройства завершена.");
+                                                    showSessions();
+                                                }
+
+                                                @Override
+                                                public void onError(KrutogramApiClient.ApiException error) {
+                                                    statusView.setText(error.getMessage());
+                                                }
+                                            });
+                                        })
+                                        .show();
+                            })
+                            .setNegativeButton("Закрыть", null)
+                            .show();
+                }
+
+                @Override
+                public void onError(KrutogramApiClient.ApiException error) {
+                    statusView.setText(error.getMessage());
+                }
+            });
+        }
+
         private void logout() {
             if (requestPending) return;
             requestPending = true;
@@ -10234,6 +10310,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     requestPending = false;
                     sessionChecked = false;
                     sessionView.setVisibility(GONE);
+                    sessionsView.setVisibility(GONE);
                     logoutView.setVisibility(GONE);
                     passwordField.setText("");
                     statusView.setText("Вы вышли из Krutogram.");
