@@ -66,6 +66,7 @@ def test_registration_login_sessions_and_logout(tmp_path, monkeypatch):
                 "country_calling_code": "+44",
                 "code": "12345678",
                 "password": "correct-horse-battery",
+                "device_label": "Android test device",
             })
             assert registered.status_code == 200
             first = registered.json()
@@ -88,6 +89,7 @@ def test_registration_login_sessions_and_logout(tmp_path, monkeypatch):
             sessions = await client.get("/auth/sessions", headers={"Authorization": f"Bearer {token}"})
             assert sessions.status_code == 200
             assert len(sessions.json()["sessions"]) == 2
+            assert sessions.json()["sessions"][0]["device_label"] == "Android test device"
 
             revoked = await client.delete(
                 f"/auth/sessions/{second['session_id']}",
