@@ -10143,7 +10143,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
             if (getParentActivity() == null) return;
-            new android.app.AlertDialog.Builder(getParentActivity())
+            new AlertDialog.Builder(getParentActivity())
                     .setTitle("Выбери страну")
                     .setItems(countryLabels, (dialog, which) -> {
                         if (which >= 0 && which < countryValues.length) {
@@ -10264,13 +10264,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         return;
                     }
                     String[] items = labels.toArray(new String[0]);
-                    new android.app.AlertDialog.Builder(getParentActivity())
+                    new AlertDialog.Builder(getParentActivity())
                             .setTitle("Устройства Krutogram")
                             .setItems(items, (dialog, which) -> {
                                 if (which < 0 || which >= ids.size() || current.get(which)) return;
                                 String selectedId = ids.get(which);
                                 String selectedLabel = labels.get(which);
-                                new android.app.AlertDialog.Builder(getParentActivity())
+                                new AlertDialog.Builder(getParentActivity())
                                         .setTitle("Завершить сессию?")
                                         .setMessage(selectedLabel)
                                         .setNegativeButton("Отмена", null)
