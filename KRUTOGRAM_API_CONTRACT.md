@@ -314,3 +314,17 @@ All routes require an authenticated Bearer session and membership in the relevan
 - Message history includes `edited_at`, `forwarded`, and `forwarded_from_id` metadata.
 
 New SQLite table: `message_reactions`; `messages.forwarded_from_id` is added with an additive migration. Editing and deletion are author-only. Forwarding checks membership in both source and destination chats. This is not yet live-sync: other devices see changes when they reload history. Delivery/read receipts are not yet broadcast to other participants.
+
+
+## WebSocket live chat events
+
+Connect to `/ws/chats/{chat_id}?token=<bearer-session-token>` using `ws://` for local development or, in production, `wss://` behind HTTPS. The connection is accepted only for a valid, unexpired session and a current chat member. The server sends a `{"type":"connected","chat_id":"..."}` event after connection. Clients may send short text ping frames to keep the connection alive.
+
+Server event types:
+- `message.new`: a message was sent or forwarded; includes a `message` object.
+- `message.edited`: a message was edited; includes updated message fields.
+- `message.deleted`: a message was soft-deleted; includes `message_id` and `chat_id`.
+- `message.reactions`: reaction totals changed; includes `message_id` and reaction counts.
+- `chat.read`: a member updated their read timestamp; includes `user_id` and `read_at`.
+
+This first implementation uses an in-process connection hub. It supports a single backend process; multiple workers/instances need a shared pub/sub broker. There is no durable event queue: clients must reload message history after reconnecting. Since the session token is supplied in the query string for compatibility with basic WebSocket clients, use TLS in production and ensure reverse-proxy access logs redact query strings. The Android client UI has not yet been wired to this socket.
