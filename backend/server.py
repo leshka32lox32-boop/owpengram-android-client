@@ -1095,16 +1095,41 @@ async def forward_message(
         await _require_chat_member(con, chat_id, user_id)
         await _require_chat_member(con, data.target_chat_id, user_id)
         cur = await con.execute("""
-            SELECT body FROM messages
+            SELECT body, attachment_id FROM messages
             WHERE id=? AND chat_id=? AND deleted_at IS NULL
         """, (message_id, chat_id))
         row = await cur.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Исходное сообщение не найдено.")
+        forwarded_attachment = None
+        forwarded_attachment_id = None
+        if row[1]:
+            cur = await con.execute("""
+                SELECT original_name, media_type, size_bytes, sha256, storage_name
+                FROM attachments WHERE id=? AND chat_id=?
+            """, (row[1], chat_id))
+            source_attachment = await cur.fetchone()
+            if source_attachment is not None:
+                forwarded_attachment_id = uuid.uuid4().hex
+                await con.execute("""
+                    INSERT INTO attachments(id, chat_id, uploader_id, original_name, media_type,
+                                             size_bytes, sha256, storage_name, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (forwarded_attachment_id, data.target_chat_id, user_id,
+                      source_attachment[0], source_attachment[1], source_attachment[2],
+                      source_attachment[3], source_attachment[4], now))
+                forwarded_attachment = {
+                    "id": forwarded_attachment_id, "name": source_attachment[0],
+                    "media_type": source_attachment[1], "size_bytes": source_attachment[2],
+                    "sha256": source_attachment[3],
+                    "download_path": f"/chats/{data.target_chat_id}/attachments/{forwarded_attachment_id}",
+                }
         await con.execute("""
-            INSERT INTO messages(id, chat_id, sender_id, body, created_at, forwarded_from_id)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (new_id, data.target_chat_id, user_id, row[0], now, message_id))
+            INSERT INTO messages(id, chat_id, sender_id, body, created_at,
+                                 forwarded_from_id, attachment_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (new_id, data.target_chat_id, user_id, row[0], now,
+              message_id, forwarded_attachment_id))
         cur = await con.execute(
             "SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>?",
             (data.target_chat_id, user_id),
@@ -1116,7 +1141,7 @@ async def forward_message(
         await con.commit()
     message = {"id": new_id, "chat_id": data.target_chat_id, "sender_id": user_id,
                "body": row[0], "created_at": _iso_now(now), "forwarded": True,
-               "forwarded_from_id": message_id}
+               "forwarded_from_id": message_id, "attachment": forwarded_attachment}
     await chat_socket_hub.publish(data.target_chat_id, {"type": "message.new", "message": message})
     return {"success": True, "message": message}
 
