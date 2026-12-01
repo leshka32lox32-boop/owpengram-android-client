@@ -269,22 +269,37 @@ class ChatSocketHub:
     """In-process WebSocket fanout; use a shared broker for multi-worker deployments."""
 
     def __init__(self) -> None:
-        self.connections: dict[str, set[WebSocket]] = {}
+        self.connections: dict[str, dict[WebSocket, int]] = {}
 
-    async def connect(self, chat_id: str, websocket: WebSocket) -> None:
+    async def connect(self, chat_id: str, websocket: WebSocket, user_id: int) -> None:
         await websocket.accept()
-        self.connections.setdefault(chat_id, set()).add(websocket)
+        self.connections.setdefault(chat_id, {})[websocket] = user_id
 
     def disconnect(self, chat_id: str, websocket: WebSocket) -> None:
         peers = self.connections.get(chat_id)
         if peers is not None:
-            peers.discard(websocket)
+            peers.pop(websocket, None)
             if not peers:
                 self.connections.pop(chat_id, None)
 
     async def publish(self, chat_id: str, event: dict[str, Any]) -> None:
-        peers = list(self.connections.get(chat_id, set()))
-        for peer in peers:
+        peers = dict(self.connections.get(chat_id, {}))
+        if not peers:
+            return
+        async with aiosqlite.connect(DB_PATH) as con:
+            cur = await con.execute(
+                "SELECT user_id FROM chat_members WHERE chat_id=?",
+                (chat_id,),
+            )
+            current_members = {int(row[0]) for row in await cur.fetchall()}
+        for peer, user_id in peers.items():
+            if user_id not in current_members:
+                self.disconnect(chat_id, peer)
+                try:
+                    await peer.close(code=4404)
+                except Exception:
+                    pass
+                continue
             try:
                 await peer.send_json(event)
             except Exception:
@@ -327,7 +342,7 @@ async def chat_websocket(websocket: WebSocket, chat_id: str) -> None:
         if await cur.fetchone() is None:
             await websocket.close(code=4404)
             return
-    await chat_socket_hub.connect(chat_id, websocket)
+    await chat_socket_hub.connect(chat_id, websocket, int(session['user_id']))
     try:
         await websocket.send_json({"type": "connected", "chat_id": chat_id})
         while True:
@@ -838,6 +853,16 @@ async def remove_message_reaction(
               AND message_id IN (SELECT id FROM messages WHERE chat_id=?)
         """, (message_id, user_id, reaction, chat_id))
         await con.commit()
+        cur = await con.execute("""
+            SELECT reaction, COUNT(*) FROM message_reactions
+            WHERE message_id=? GROUP BY reaction ORDER BY reaction
+        """, (message_id,))
+        rows = await cur.fetchall()
+    await chat_socket_hub.publish(
+        chat_id,
+        {"type": "message.reactions", "message_id": message_id,
+         "reactions": [{"reaction": row[0], "count": row[1]} for row in rows]},
+    )
     return {"success": True}
 
 
