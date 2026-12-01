@@ -25,8 +25,8 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 - README replaced with an accurate Krutogram bootstrap status.
 - Added `KrutogramApiClient.java` for the existing FastAPI routes:
   - `GET /health`
-  - `POST /auth/register` with `kruto_number`, bot-issued `code`, and `password`
-  - `POST /auth/login` with `kruto_number` and `password`
+  - `POST /auth/register` with `account_number`, bot-issued `code`, and `password`
+  - `POST /auth/login` with `account_number` and `password`
 - The API client runs network calls off the UI thread, reports results on the main thread, supports a configurable base URL, permits plain HTTP only for loopback development, and does not store passwords.
 - Added `KRUTOGRAM_API_CONTRACT.md` describing the actual backend contract and missing functionality.
 
@@ -34,7 +34,7 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 
 The existing authentication routes return account profile data but no session token. They can verify registration/login, but they cannot safely authorize subsequent chat requests. Before messenger integration, add opaque, expiring, revocable sessions and authenticated endpoints.
 
-The existing backend source also shows first-time app registration through an eight-digit Telegram bot `/link` code, expiring after five minutes. After that, the user signs in with their internal KR number and app password. This is distinct from Telegram phone-number login.
+The existing backend source also shows first-time app registration through an eight-digit Telegram bot `/link` code, expiring after five minutes. After that, the user signs in with their internal international account number and app password. This is distinct from Telegram phone-number login.
 
 ## Messaging architecture
 
@@ -73,3 +73,14 @@ Krutogram has no KR coin wallet or coin economy. The product direction is gifts,
 ## Server migration architecture
 
 The detailed server compatibility analysis is documented in [KRUTOGRAM_SERVER_COMPATIBILITY.md](KRUTOGRAM_SERVER_COMPATIBILITY.md). The current FastAPI auth API is not MTProto-compatible and cannot replace Telegram's server by changing a URL. Preserve the Telegram UI and choose either a Krutogram MTProto-compatible server or a staged replacement of the Android network/data layer with Krutogram HTTP/WebSocket APIs. Do not switch the default login flow until secure sessions and an end-to-end two-account messaging test pass.
+
+
+## Account identity update
+
+The old KR-prefixed identifier concept is retired. New accounts receive a virtual international identifier: a selected country's calling code followed by random digits generated server-side. The supported country list must be complete and maintained centrally. The server guarantees uniqueness; clients never generate suffixes. These are account IDs, not real telephone numbers, and must not be represented as SMS-capable phone numbers.
+
+## Complete feature scope (casino excluded)
+
+The intended product scope is: independent account registration/login and sessions; private chats; groups and channels; contacts and search; message send/edit/delete/reply/forward/pin/reactions; delivery/read state and online/presence; file, image, video, audio, voice-message and document sharing; stickers, emoji and themes; push notifications and offline synchronization; voice/video calls; profiles, privacy, blocking and reporting; multi-device session management; Stars; Gram as a separate not-yet-defined system; gifts and collectible/NFT-style ownership; free Premium for every account; moderation and owner admin panel; audit logs, backups, health and bot operations. Casino, betting, gambling, odds and wagering features are explicitly out of scope and must not be implemented or included in navigation.
+
+This list is the target scope, not a claim that these features are already implemented. Deliver in dependency order: identity/sessions, core messaging, sync/media, social features, calls/notifications, Stars/gifts/collectibles, Gram after rules are confirmed, then admin/moderation. Preserve the inherited Telegram visual language and screens.
