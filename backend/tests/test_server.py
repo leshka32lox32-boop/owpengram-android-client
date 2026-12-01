@@ -160,6 +160,22 @@ def test_message_edit_delete_forward_and_reactions(tmp_path, monkeypatch):
             assert sent.status_code == 200
             message_id = sent.json()["message"]["id"]
 
+            delivered = await client.post(
+                f"/chats/{first_chat}/messages/{message_id}/delivered", headers=bh,
+            )
+            assert delivered.status_code == 200
+            receipt_before_read = await client.get(
+                f"/chats/{first_chat}/messages/{message_id}/receipts", headers=ah,
+            )
+            assert receipt_before_read.status_code == 200
+            assert receipt_before_read.json()["receipts"][0]["delivered_at"] is not None
+            read = await client.post(f"/chats/{first_chat}/read", headers=bh)
+            assert read.status_code == 200
+            receipt_after_read = await client.get(
+                f"/chats/{first_chat}/messages/{message_id}/receipts", headers=ah,
+            )
+            assert receipt_after_read.json()["receipts"][0]["read_at"] is not None
+
             edited = await client.patch(f"/chats/{first_chat}/messages/{message_id}",
                                         headers=ah, json={"body": "updated"})
             assert edited.status_code == 200
