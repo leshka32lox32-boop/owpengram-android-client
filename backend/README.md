@@ -12,6 +12,8 @@ This is the first independent FastAPI backend milestone for the Android client.
 - Opaque bearer tokens; only SHA-256 token hashes are stored.
 - 30-day sessions, /auth/me, logout, session listing and per-device revocation.
 - Premium entitlement is returned as enabled for every account.
+- Authenticated private-chat creation, chat listing, message history, message sending and read timestamps.
+- Every chat and message endpoint checks authenticated membership; message bodies are limited to 4,096 characters.
 - No KR-number namespace, KR coins, casino, betting or gambling features.
 
 ## Existing Termux database compatibility
@@ -31,6 +33,6 @@ From the existing Termux project root:
 
 Keep the bot and API pointed at the same data/krutogram.db. For access from another device, bind to the intended network interface only behind HTTPS; do not expose plain HTTP publicly.\n\nFor backend tests, install the development requirements and run:\n\n    python -m pip install -r backend/requirements-dev.txt\n    python -m pytest backend/tests
 
-## Important scope boundary
+## Current scope boundary
 
-This backend implements identity, country selection and session lifecycle only. Chats, groups, message sync, media, calls, contacts, gifts, Stars, Gram and admin operations still need their own server APIs and Android integration. Backend tests have been added but have not been executed in this environment. No APK or Android device test is claimed.
+The backend now has a first private-chat/message API milestone in addition to identity and sessions. It is not yet connected to Telegram's inherited MTProto controllers or Android chat screens. Group/channel management, edits/deletes/forwarding/reactions, delivery receipts, WebSocket live sync, media, push notifications, calls, contacts, gifts, Stars, Gram and admin operations remain unimplemented. Backend tests have not been executed in this environment. No APK or Android device test is claimed.
