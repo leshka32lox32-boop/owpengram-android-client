@@ -18,6 +18,18 @@ Expected response: `{"status":"ok","service":"krutogram"}`.
 
 `GET /meta/countries` is a **required new backend endpoint** (not present in the currently reviewed FastAPI backend). It must return the supported ISO country list and calling codes. The Android registration UI must allow choosing any supported country and must not hardcode a short list. Each country entry contains `iso2`, localized `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
 
+Required response shape:
+```json
+{
+  "success": true,
+  "countries": [
+    {"iso2": "GB", "name": "United Kingdom", "calling_code": "+44"},
+    {"iso2": "US", "name": "United States", "calling_code": "+1"}
+  ]
+}
+```
+The sample is illustrative, not the complete list. The production response must contain every supported country/territory and be kept current.
+
 ### First-time app registration
 
 `POST /auth/register`
