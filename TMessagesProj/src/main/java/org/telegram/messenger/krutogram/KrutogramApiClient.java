@@ -551,6 +551,16 @@ public final class KrutogramApiClient {
         execute("GET", "/collectibles", null, callback);
     }
 
+    /** Loads gifts sent and received by the current account. */
+    public void getGiftHistory(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        execute("GET", "/gifts/history", null, callback);
+    }
+
     /** Sends a Stars gift into a chat; the server charges the sender and assigns ownership. */
     public void sendGift(String chatId, String giftId, String recipientAccountNumber,
                          String message, Callback<JSONObject> callback) {
