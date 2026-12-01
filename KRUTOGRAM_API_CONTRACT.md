@@ -10,6 +10,10 @@ This document records the actual authentication contract found in the user's exi
 
 Expected response: `{"status":"ok","service":"krutogram"}`.
 
+### Country and calling-code catalogue
+
+`GET /meta/countries` returns the supported ISO country list and calling codes. The Android registration UI must allow choosing any supported country and must not hardcode a short list. Each country entry contains `iso2`, localized `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
+
 ### First-time app registration
 
 `POST /auth/register`
@@ -17,7 +21,7 @@ Expected response: `{"status":"ok","service":"krutogram"}`.
 JSON request:
 ```json
 {
-  "kruto_number": "KR-ACCOUNT-NUMBER",
+  "country_calling_code": "+44",
   "code": "8-digit-code-from-bot",
   "password": "at-least-8-characters"
 }
@@ -31,7 +35,7 @@ Success response:
   "success": true,
   "message": "Аккаунт зарегистрирован",
   "account": {
-    "kruto_number": "KR-ACCOUNT-NUMBER",
+    "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
     "display_name": "..."
   }
 }
@@ -44,7 +48,7 @@ Success response:
 JSON request:
 ```json
 {
-  "kruto_number": "KR-ACCOUNT-NUMBER",
+  "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
   "password": "..."
 }
 ```
@@ -55,7 +59,7 @@ Success response has the same `success/message/account` envelope as registration
 
 `TMessagesProj/src/main/java/org/telegram/messenger/krutogram/KrutogramApiClient.java` is a native Java HTTP client for these three routes. It:
 - performs requests off the UI thread and delivers callbacks on the main thread;
-- validates and normalizes KR numbers;
+- validates and normalizes account numbers;
 - supports a configurable API base URL;
 - permits plain HTTP only for loopback development (`127.0.0.1` / `localhost`); remote servers must use HTTPS;
 - does not persist passwords or log credentials.
@@ -134,7 +138,7 @@ Both successful `POST /auth/register` and `POST /auth/login` must create a new d
   "success": true,
   "message": "Вход выполнен",
   "account": {
-    "kruto_number": "KR-ACCOUNT-NUMBER",
+    "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
     "display_name": "..."
   },
   "access_token": "opaque-random-token",
@@ -172,7 +176,7 @@ Use these response envelopes so the Java client can validate responses consisten
 {
   "success": true,
   "account": {
-    "kruto_number": "KR-ACCOUNT-NUMBER",
+    "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
     "display_name": "..."
   }
 }
@@ -224,3 +228,14 @@ Never include raw tokens, token hashes, passwords, or secrets in session-list re
 7. Raw tokens do not appear in database rows, application logs or error messages.
 8. The Android client can authenticate, restart, decrypt its stored token on supported devices, call `/auth/me`, and log out.
 
+
+
+## Virtual international account-number rules
+
+- Account number format: selected E.164-style country calling code plus a server-generated random numeric suffix (example only: `+44` + random digits).
+- The full account number is unique globally within Krutogram. Enforce a database unique constraint; on collision, generate a new suffix and retry safely.
+- Country calling codes come from a maintained complete country/territory catalogue, not a client-side hand-written subset. The country catalogue is data, not proof of phone ownership.
+- No SIM, carrier, SMS delivery, phone verification or real-number ownership is implied. Never send SMS or claim that the virtual number can receive calls.
+- Keep the chosen country/calling code and generated account number immutable after issuance unless an audited account-number-change flow is explicitly implemented.
+- Login uses the complete generated `account_number` and password.
+- Do not create, display, store or accept any `kruto_number`/`KR-` identifier field in new APIs.
