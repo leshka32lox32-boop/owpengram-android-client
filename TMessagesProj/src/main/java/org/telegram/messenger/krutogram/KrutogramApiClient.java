@@ -388,13 +388,16 @@ public final class KrutogramApiClient {
                     if (sessionToken.isEmpty()) {
                         sessionToken = result.optString("session_token", "");
                     }
-                    boolean hasSession = !sessionToken.isEmpty();
-                    // A successful new authentication replaces the old device session.
-                    clearLocalSession();
-                    if (hasSession) {
-                        storeSessionToken(sessionToken);
+                    // The API contract requires a server-issued session token.
+                    // Never report an authenticated account when the server omitted it.
+                    if (sessionToken.isEmpty()) {
+                        deliverError(callback, "Сервер подтвердил вход, но не выдал токен сессии.");
+                        return;
                     }
-                    callback.onSuccess(new Account(account, hasSession));
+                    // Replace the previous session only after the full response is validated.
+                    clearLocalSession();
+                    storeSessionToken(sessionToken);
+                    callback.onSuccess(new Account(account, true));
                 } catch (JSONException error) {
                     deliverError(callback, "Сервер вернул ответ в неизвестном формате.");
                 }
