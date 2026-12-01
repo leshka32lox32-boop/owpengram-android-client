@@ -9,12 +9,12 @@ This repository is currently in the **port/bootstrap stage**. The Android applic
 - Android Java client based on the upstream Telegram Android codebase.
 - Application ID: `com.krutogram.messenger`.
 - Native screens and messaging engine are inherited and still require integration work.
-- The previous OwpenGram multi-server implementation is not the Krutogram account system.
+- The previous OwpenGram multi-server implementation is not the Krutogram account system.\n- A new FastAPI identity/session backend is included under backend/; it is not yet deployed or runtime-tested.
 - No Krutogram APK has been built or runtime-tested from this branch yet.
 
 ## Architecture warning
 
-The inherited client communicates with Telegram-compatible MTProto servers. The existing Krutogram backend is a FastAPI service. These protocols are not interchangeable. A native API/authentication adapter and a real messaging transport must be implemented before this client can operate as an independent Krutogram messenger.
+The inherited client communicates with Telegram-compatible MTProto servers. The Krutogram backend is a FastAPI service. These protocols are not interchangeable. A native API/authentication adapter and a real messaging transport must be implemented before this client can operate as an independent Krutogram messenger.
 
 See [KRUTOGRAM_FULL_PRODUCT_SPEC.md](KRUTOGRAM_FULL_PRODUCT_SPEC.md), [KRUTOGRAM_PORT_PLAN.md](KRUTOGRAM_PORT_PLAN.md), [KRUTOGRAM_API_CONTRACT.md](KRUTOGRAM_API_CONTRACT.md), and [KRUTOGRAM_ADMIN_PANEL_SPEC.md](KRUTOGRAM_ADMIN_PANEL_SPEC.md).
 
