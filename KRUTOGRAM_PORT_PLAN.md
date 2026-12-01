@@ -51,7 +51,7 @@ Implemented on this branch:
 - 30-day server sessions, authenticated `/auth/me`, session listing, per-session revocation and server-confirmed logout.
 - Android token persistence encrypted with Android Keystore on API 23+; API 21–22 keeps the token in memory only.
 - Android registration/login requests now identify the device model so sessions can be distinguished in the session list.
-- Persistent login-attempt throttling: eight failed attempts per account/IP window, followed by a 15-minute lockout.
+- Persistent registration-code and login throttling: eight failed attempts per IP (registration) or account/IP pair (login) in a 15-minute window, followed by a 15-minute lockout.
 
 Still required before stage 2 can be called complete:
 - Wire the Krutogram API flow into the existing Telegram-style login screens without changing their visual language.
