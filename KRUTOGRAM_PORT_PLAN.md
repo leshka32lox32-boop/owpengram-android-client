@@ -68,3 +68,8 @@ The panel is **not yet functional**: the current backend contract has no admin r
 ## Product decision: no coins
 
 Krutogram has no KR coin wallet or coin economy. The product direction is gifts, NFT-style collectibles, Telegram-style Stars and a separate Gram system. Stars and Gram must remain distinct; Gram's exact mechanics still need product definition. All users receive the full Premium feature set for free, with no paid subscriptions or expiry. Admin tooling must manage gifts, collectibles, ownership/transfers, Stars and Gram, not coin balances. The current legacy backend `coins` response field is not a product feature and should be removed/deprecated server-side when backend source is available.
+
+
+## Server migration architecture
+
+The detailed server compatibility analysis is documented in [KRUTOGRAM_SERVER_COMPATIBILITY.md](KRUTOGRAM_SERVER_COMPATIBILITY.md). The current FastAPI auth API is not MTProto-compatible and cannot replace Telegram's server by changing a URL. Preserve the Telegram UI and choose either a Krutogram MTProto-compatible server or a staged replacement of the Android network/data layer with Krutogram HTTP/WebSocket APIs. Do not switch the default login flow until secure sessions and an end-to-end two-account messaging test pass.
