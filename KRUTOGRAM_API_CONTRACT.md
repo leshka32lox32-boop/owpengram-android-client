@@ -299,3 +299,18 @@ All routes below require a valid Bearer session. Membership and owner/admin perm
 - `POST /groups/{chat_id}/leave` lets a non-owner member leave.
 
 The existing `chats`, `chat_members`, and `messages` tables back groups; `chat_members.role` is added through a safe additive migration. The group creator receives the `owner` role. This is an initial group milestone: admin promotion/demotion, owner transfer, invite links, channels, group permissions, and Android screen wiring are not included yet.
+
+
+## Message actions and reactions API milestone
+
+All routes require an authenticated Bearer session and membership in the relevant chat.
+
+- `PATCH /chats/{chat_id}/messages/{message_id}` with `{"body":"edited text"}` edits a message authored by the current account.
+- `DELETE /chats/{chat_id}/messages/{message_id}` soft-deletes a message authored by the current account.
+- `POST /chats/{chat_id}/messages/{message_id}/forward` with `{"target_chat_id":"..."}` forwards the message to another chat the current account belongs to.
+- `POST /chats/{chat_id}/messages/{message_id}/reactions` with `{"reaction":"👍"}` adds a reaction; duplicate user/reaction pairs are ignored.
+- `DELETE /chats/{chat_id}/messages/{message_id}/reactions/{reaction}` removes the current account's reaction.
+- `GET /chats/{chat_id}/messages/{message_id}/reactions` returns reaction counts.
+- Message history includes `edited_at`, `forwarded`, and `forwarded_from_id` metadata.
+
+New SQLite table: `message_reactions`; `messages.forwarded_from_id` is added with an additive migration. Editing and deletion are author-only. Forwarding checks membership in both source and destination chats. This is not yet live-sync: other devices see changes when they reload history. Delivery/read receipts are not yet broadcast to other participants.
