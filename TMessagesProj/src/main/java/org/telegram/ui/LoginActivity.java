@@ -9985,6 +9985,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private boolean registrationMode;
         private boolean requestPending;
         private boolean sessionChecked;
+        private boolean healthChecked;
 
         public KrutogramLoginView(Context context) {
             super(context);
@@ -10178,6 +10179,24 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     @Override
                     public void onError(KrutogramApiClient.ApiException error) {
                         statusView.setText("Не удалось проверить сессию: " + error.getMessage());
+                    }
+                });
+            } else if (!healthChecked && api.getSessionToken() == null) {
+                healthChecked = true;
+                statusView.setText("Проверяем соединение с сервером…");
+                api.checkHealth(new KrutogramApiClient.Callback<org.json.JSONObject>() {
+                    @Override
+                    public void onSuccess(org.json.JSONObject result) {
+                        if ("ok".equalsIgnoreCase(result.optString("status"))) {
+                            statusView.setText("Сервер Krutogram доступен.");
+                        } else {
+                            statusView.setText("Сервер ответил, но не подтвердил готовность.");
+                        }
+                    }
+
+                    @Override
+                    public void onError(KrutogramApiClient.ApiException error) {
+                        statusView.setText("Сервер недоступен: " + error.getMessage());
                     }
                 });
             }
