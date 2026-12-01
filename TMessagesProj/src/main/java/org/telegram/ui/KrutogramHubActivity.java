@@ -222,7 +222,7 @@ public class KrutogramHubActivity extends BaseFragment {
                                                         loadWallet();
                                                         loadGifts();
                                                         loadNfts();
-                                                    })));
+                                                    }));
                                                 }))));
                             }
                         }).show();
@@ -292,7 +292,7 @@ public class KrutogramHubActivity extends BaseFragment {
                                                     api.transferCollectible(ids.get(which), recipient, callback(moved -> {
                                                         showMessage("NFT передан", "Право владения обновлено на сервере.");
                                                         loadNfts();
-                                                    }));
+                                                    })));
                                         }
                                     }).show());
                 } else if (nftsText != null) {
