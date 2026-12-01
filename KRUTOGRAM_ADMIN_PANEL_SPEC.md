@@ -11,11 +11,11 @@ Provide a separate, owner-controlled administration area for operating Krutogram
 ## Navigation
 
 1. **Overview**
-   - total accounts, active accounts, issued KR identifiers, registration activity;
+   - total accounts, active accounts, issued international account numbers, registration activity;
    - API and bot health;
    - recent security and system events.
 2. **Users**
-   - search by KR identifier, username, internal user ID;
+   - search by international account number, username, internal user ID;
    - inspect account status, creation date, gift/NFT collection and linked identifiers;
    - suspend/restore accounts with a mandatory reason;
    - inspect active sessions and revoke them.
@@ -27,7 +27,7 @@ Provide a separate, owner-controlled administration area for operating Krutogram
    - manage Gram as a separate product system; its exact earning, spending and transfer rules remain to be specified;
    - show Premium as enabled for every account by default, with no payment, subscription expiry or paid-only tier;
    - do not introduce a KR coin wallet.
-4. **KR identifiers**
+4. **international account numbers**
    - inspect issued identifiers and ownership;
    - review issuance history and bot-originated requests;
    - revoke or reassign only through an audited workflow.
@@ -57,6 +57,18 @@ Provide a separate, owner-controlled administration area for operating Krutogram
 - Use confirmation steps for destructive actions and collectible transfers; record every issue, transfer, revoke or moderation action in an append-only audit history.
 - Log actor ID, action, target ID, timestamp, request ID, outcome and reason; never log passwords or bearer tokens.
 
+## Account-number administration
+
+- Browse the complete supported country/territory catalogue and calling codes.
+- Inspect generated virtual account numbers, selected country, creation time, and account owner.
+- Search by full account number or internal account ID.
+- Revoke/reissue only through a reasoned, audited workflow; never recycle an identifier while references exist.
+- These identifiers are not phone subscriptions and do not imply SIM/SMS ownership.
+
+## Casino exclusion
+
+No casino, gambling, betting, wagering, odds, payout, roulette, slot, or gambling economy modules are permitted in the product or admin panel.
+
 ## Backend API milestones
 
 The current API contract has no session token and no admin routes. Before the panel can be functional, implement:
@@ -70,7 +82,7 @@ The current API contract has no session token and no admin routes. Before the pa
 - `GET /admin/nfts` and audited NFT/collectible transfer or revoke operations;
 - Stars and Gram balance/ledger/catalogue endpoints, after their rules and abuse controls are defined;
 - a server-authoritative Premium entitlement that is automatically enabled for every account and cannot be sold or expire;
-- `GET /admin/identifiers`;
+- `GET /admin/account-numbers`;
 - `GET /admin/audit-log`;
 - `GET /admin/system/health`;
 - `POST /admin/system/maintenance` and controlled bot operations.
