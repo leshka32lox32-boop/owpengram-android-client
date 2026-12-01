@@ -44,5 +44,12 @@ jobs:
       - name: Install Android SDK components
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-      - name: Compile Android client Java sources
-        run: ./gradlew :TMessagesProj:compileDebugJavaWithJavac --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - name: Build Krutogram debug APK
+        run: ./gradlew :TMessagesProj:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: krutogram-debug-apk
+          path: TMessagesProj/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
