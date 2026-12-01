@@ -1,55 +1,52 @@
-# Krutogram Android Port Plan
+# Krutogram Android port plan
 
-## Scope
+## Current branch
 
-Create a separately branded Android client named Krutogram from this GPL-2.0 Telegram-derived codebase. Keep all work on the `krutogram/core-bootstrap` branch; do not modify `main`.
+All changes are isolated on `krutogram/core-bootstrap`. The default `main` branch has not been changed.
 
-## Repository audit (2026-12-02)
+## Repository audit
 
-- Android client is Java-based and has Gradle modules `:TMessagesProj`, `:TMessagesProj_App`, `:TMessagesProj_AppStandalone`, Huawei/HockeyApp variants, and tests.
-- The current app branding is OwpenGram. The shared Gradle property `APP_PACKAGE` currently controls the application ID; the standalone and regular app modules use it.
-- The client includes `org.telegram.owpengram` server-selection code and an MTProto transport stack in `ConnectionsManager`.
-- The existing multi-server feature selects Telegram-compatible MTProto servers. It does not make a REST/FastAPI backend compatible with Telegram's MTProto protocol.
-- The current login flow in `LoginActivity` is phone-number / Telegram MTProto authorization. Krutogram's internal account number and bot-issued one-time code require a new authentication flow and server API integration.
-- The app currently contains OwpenGram-specific branding and server defaults. Those must be replaced with Krutogram-owned values before a public build.
-- No GitHub Actions workflow directory was found in the repository tree during this audit.
+- Java-based Android client derived from Telegram for Android under GPL-2.0-or-later.
+- Main code module: `:TMessagesProj`; application variants include `:TMessagesProj_App` and `:TMessagesProj_AppStandalone`.
+- The inherited app uses MTProto and its original phone-number authorization flow.
+- The inherited OwpenGram server selector supports Telegram-compatible MTProto servers; it is not a generic REST backend adapter.
+- The Krutogram FastAPI backend is a separate protocol and requires a native HTTP/WebSocket layer.
 
-## Architecture decision required
+## Changes committed
 
-The existing FastAPI + SQLite Krutogram backend is a REST service, while the inherited messaging engine expects Telegram-compatible MTProto. These are different protocols. Do not point the inherited MTProto client at the REST API.
+- Application ID changed to `com.krutogram.messenger`.
+- Debug and release launcher labels now use Krutogram resources.
+- README replaced with an accurate Krutogram bootstrap status.
+- Added `KrutogramApiClient.java` for the existing FastAPI routes:
+  - `GET /health`
+  - `POST /auth/register` with `kruto_number`, bot-issued `code`, and `password`
+  - `POST /auth/login` with `kruto_number` and `password`
+- The API client runs network calls off the UI thread, reports results on the main thread, supports a configurable base URL, permits plain HTTP only for loopback development, and does not store passwords.
+- Added `KRUTOGRAM_API_CONTRACT.md` describing the actual backend contract and missing functionality.
 
-Preferred staged route:
-1. Preserve the inherited messaging engine while auditing the upstream server protocol and licensing obligations.
-2. Define a documented Krutogram REST API for bot-issued login codes, sessions, profiles, contacts, chats, messages, media and push delivery.
-3. Build a native Android authentication/session adapter for that API.
-4. Decide whether messaging will use a new REST/WebSocket implementation or a separately operated MTProto-compatible server. This is a major architectural choice; a login-screen change alone cannot deliver independent chats.
-5. Remove Telegram account login and Telegram-only dependencies only after the Krutogram path works end-to-end.
+## Important backend limitation
 
-## Planned implementation phases
+The existing authentication routes return account profile data but no session token. They can verify registration/login, but they cannot safely authorize subsequent chat requests. Before messenger integration, add opaque, expiring, revocable sessions and authenticated endpoints.
 
-### Phase 1 — safe app identity
-- Give the app a unique Krutogram application ID and display name.
-- Keep debug/release signing configuration out of source control; rotate any signing credentials that were committed.
-- Retain a separate branch and avoid overwriting upstream history.
+The existing backend source also shows first-time app registration through an eight-digit Telegram bot `/link` code, expiring after five minutes. After that, the user signs in with their internal KR number and app password. This is distinct from Telegram phone-number login.
 
-### Phase 2 — authentication contract
-- Document request/response formats and error states for requesting a bot login code, verifying it, refreshing/revoking sessions, and fetching the user's internal Krutogram number.
-- Never store bot tokens or signing secrets in the Android client.
-- Use TLS, short-lived one-time codes, rate limits, and server-side session revocation.
+## Messaging architecture
 
-### Phase 3 — native client integration
-- Replace the phone-number login screens with internal-number / username and bot-code screens.
-- Add secure session storage and API client code.
-- Add backend connectivity and error handling tests.
+Do not connect the inherited MTProto `ConnectionsManager` to the FastAPI REST API. They are incompatible protocols.
 
-### Phase 4 — messaging
-- Implement or integrate the actual Krutogram messaging transport and persistence.
-- Validate message delivery, ordering, offline sync, media transfer, multi-device sessions, and notifications.
-- Do not label the app a working messenger until these end-to-end tests pass.
+The next architectural milestone is a real authenticated messaging API, likely REST for history/actions plus WebSocket for live events. Required features include chats, membership, message history, send/edit/delete, delivery/read state, media transfer, offline sync, and notifications. The Android client then needs a dedicated native repository/data layer for those endpoints.
 
-## Immediate safety and release notes
+## Security and release blockers
 
-- The repository's Gradle configuration contains signing credential values. Treat them as exposed: rotate the keystore credentials, move secrets to CI/local untracked configuration, and review Git history before distributing builds.
-- Public API identifiers are not equivalent to private credentials; nevertheless, all app credentials must be checked against their provider restrictions and replaced with Krutogram-owned credentials where required.
-- The project is GPL-2.0. Preserve license notices and provide corresponding source for distributed modified binaries as required by the license.
-- This audit is static source inspection only. No APK has been built or runtime-tested yet.
+- Signing credential values are present in the repository's Gradle configuration. Treat them as exposed and rotate them before distributing any APK. Removing them safely also requires updating the signing configuration and replacing the keystore; do not silently break builds by deleting them without a replacement.
+- Keep bot tokens, database secrets, session signing keys, and production credentials out of the Android APK and Git history.
+- Production API endpoints must use HTTPS. The Android API client defaults to `http://127.0.0.1:8000` for same-device Termux development only.
+- Preserve GPL notices and meet source-distribution obligations for modified binaries.
+
+## Verification status
+
+- GitHub file writes on this branch succeeded.
+- Key branding and package settings were fetched again from GitHub after committing.
+- The Android API client has not been compiled, run, or tested on a device.
+- No APK has been produced.
+- The inherited phone-number/MTProto login is still present and has not yet been replaced.
