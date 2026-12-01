@@ -242,7 +242,7 @@ Never include raw tokens, token hashes, passwords, or secrets in session-list re
 - No SIM, carrier, SMS delivery, phone verification or real-number ownership is implied. Never send SMS or claim that the virtual number can receive calls.
 - Keep the chosen country/calling code and generated account number immutable after issuance unless an audited account-number-change flow is explicitly implemented.
 - Login uses the complete generated `account_number` and password.
-- Do not create, display, store or accept any `account_number`/`KR-` identifier field in new APIs.
+- The `account_number` field is required in account profiles and login requests. Never use a `KR-` prefix or a separate KR identifier namespace.
 
 
 ## Account number standard (current product decision)
@@ -253,7 +253,7 @@ Never include raw tokens, token hashes, passwords, or secrets in session-list re
 - The number is an internal Krutogram account identifier only. It is **not** a real carrier number, does not require a SIM/eSIM, SMS delivery, phone ownership or Telegram account, and must never be used to call or message a real phone.
 - Enforce uniqueness in the database with a unique constraint and retry generation on collision. Return the assigned `account_number` after successful registration; login uses that exact number plus the account password.
 - Store the selected `country_calling_code` and generated `account_number` as separate server fields. Keep the calling-code catalogue versioned and sourced from an authoritative international numbering list; country labels/flags are display metadata, not identity.
-- Do not call these identifiers “generated account numbers” or “generated account numbers”. The account number is simply the Krutogram number.
+- Do not call these identifiers “KR numbers” or “KR identifiers”. The account number is simply the Krutogram number.
 
 
 ### Registration request/response summary
