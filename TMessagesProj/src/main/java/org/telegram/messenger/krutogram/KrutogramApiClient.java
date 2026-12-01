@@ -247,8 +247,8 @@ public final class KrutogramApiClient {
 
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
-        // A fresh login/registration attempt must never inherit another account's session.
-        clearLocalSession();
+        // Public auth requests never send the previous token. Keep the current local
+        // session if credentials are rejected; replace it only after successful auth.
         execute("POST", path, body, new Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
@@ -257,6 +257,7 @@ public final class KrutogramApiClient {
                         deliverError(callback, result.optString("message", "Сервер отклонил запрос."));
                         return;
                     }
+                    clearLocalSession();
                     JSONObject account = result.getJSONObject("account");
                     String sessionToken = result.optString("access_token", "");
                     if (sessionToken.isEmpty()) {
