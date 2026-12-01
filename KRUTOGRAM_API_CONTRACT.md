@@ -156,6 +156,54 @@ A shared FastAPI dependency must parse `Authorization: Bearer`, hash the present
 
 Logout must revoke server-side first; the Android client should clear its local token after the server confirms success (and may offer a local-only clear if the server is unreachable, clearly indicating that remote revocation could not be confirmed).
 
+### Android client response shapes
+
+The native `KrutogramApiClient` now exposes methods for the session lifecycle:
+
+- `getCurrentAccount()` calls `GET /auth/me`.
+- `getSessions()` calls `GET /auth/sessions`.
+- `revokeSession(session_id)` calls `DELETE /auth/sessions/{session_id}`.
+- `logout()` calls `POST /auth/logout` and clears the local token only after a successful server confirmation.
+
+Use these response envelopes so the Java client can validate responses consistently:
+
+`GET /auth/me`:
+```json
+{
+  "success": true,
+  "account": {
+    "kruto_number": "KR-ACCOUNT-NUMBER",
+    "display_name": "..."
+  }
+}
+```
+
+`GET /auth/sessions`:
+```json
+{
+  "success": true,
+  "sessions": [
+    {
+      "id": "opaque-session-id",
+      "created_at": "UTC ISO-8601 timestamp",
+      "expires_at": "UTC ISO-8601 timestamp",
+      "current": true,
+      "device_label": "Android"
+    }
+  ]
+}
+```
+
+`POST /auth/logout` and `DELETE /auth/sessions/{session_id}`:
+```json
+{
+  "success": true,
+  "message": "Сессия отозвана"
+}
+```
+
+Never include raw tokens, token hashes, passwords, or secrets in session-list responses. The server must authorize session revocation against the authenticated account; the Android client validates the session ID format only as input hygiene, not as an authorization check.
+
 ### Security and operational requirements
 
 - Deploy public API only behind HTTPS; do not enable wildcard CORS for a native Android-only API without a concrete web-client requirement.
