@@ -152,10 +152,10 @@ public class KrutogramHubActivity extends BaseFragment {
                 prompt("Сумма " + currency, "Количество", amountText -> {
                     try {
                         long amount = Long.parseLong(amountText.trim());
-                        api.transferCurrency(recipient, currency, amount, result -> {
+                        api.transferCurrency(recipient, currency, amount, callback(result -> {
                             showMessage("Готово", "Перевод выполнен.");
                             loadWallet();
-                        });
+                        }));
                     } catch (NumberFormatException e) {
                         showMessage("Ошибка", "Введи целое положительное число.");
                     }
@@ -187,11 +187,11 @@ public class KrutogramHubActivity extends BaseFragment {
                                 String giftId = ids.get(which);
                                 prompt("Отправить подарок", "Номер аккаунта получателя", recipient ->
                                         prompt("Подпись", "Сообщение (необязательно)", message ->
-                                                api.sendGift(recipient, giftId, message, sent -> {
+                                                api.sendGift(recipient, giftId, message, callback(sent -> {
                                                     showMessage("Подарок отправлен", "Подарок списал Stars с твоего баланса.");
                                                     loadWallet();
                                                     loadGifts();
-                                                })));
+                                                }))));
                             }
                         }).show();
             }
@@ -292,11 +292,11 @@ public class KrutogramHubActivity extends BaseFragment {
 
     private void createChat() {
         prompt("Новый чат", "Номер аккаунта собеседника", number ->
-                api.createPrivateChat(number, result -> {
+                api.createPrivateChat(number, callback(result -> {
                     JSONObject chat = result.optJSONObject("chat");
                     if (chat != null) openChat(chat.optString("id"));
                     loadChats();
-                }));
+                })));
     }
 
     private void openChat(String chatId) {
@@ -323,28 +323,39 @@ public class KrutogramHubActivity extends BaseFragment {
                         AndroidUtilities.dp(16), AndroidUtilities.dp(12));
                 layout.addView(history);
                 layout.addView(input);
-                AlertDialog dialog = new AlertDialog.Builder(getParentActivity())
+                new AlertDialog.Builder(getParentActivity())
                         .setTitle("Krutogram · чат")
                         .setView(layout)
                         .setNegativeButton("Закрыть", null)
-                        .setPositiveButton("Отправить", null)
-                        .create();
-                dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
-                    String body = input.getText().toString().trim();
-                    if (body.isEmpty()) return;
-                    api.sendMessage(chatId, body, sent -> {
-                        dialog.dismiss();
-                        openChat(chatId);
-                        loadChats();
-                    });
-                }));
-                dialog.show();
+                        .setPositiveButton("Отправить", (dialog, which) -> {
+                            String body = input.getText().toString().trim();
+                            if (!body.isEmpty()) {
+                                api.sendMessage(chatId, body, callback(sent -> {
+                                    openChat(chatId);
+                                    loadChats();
+                                }));
+                            }
+                        })
+                        .show();
             }
             @Override
             public void onError(KrutogramApiClient.ApiException error) {
                 showMessage("Чат", error.getMessage());
             }
         });
+    }
+
+    private <T> KrutogramApiClient.Callback<T> callback(java.util.function.Consumer<T> success) {
+        return new KrutogramApiClient.Callback<T>() {
+            @Override
+            public void onSuccess(T result) {
+                success.accept(result);
+            }
+            @Override
+            public void onError(KrutogramApiClient.ApiException error) {
+                showMessage("Ошибка Krutogram", error.getMessage());
+            }
+        };
     }
 
     private interface InputCallback {
