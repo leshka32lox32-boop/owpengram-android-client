@@ -59,7 +59,7 @@ verified for this branch.
 
 ### Account and callback handling
 - Parse account data from the documented nested or root response shape.
-- Reject missing or malformed KR identifiers.
+- Reject missing or malformed virtual international account numbers.
 - Handle null callbacks without crashing.
 - Deliver callbacks on the main thread.
 - Do not convert exceptions thrown by consumer callbacks into JSON parse errors
@@ -89,3 +89,13 @@ make Telegram chats work against the Krutogram REST API.
 - Rotate exposed release-signing credentials before producing a public APK.
 - Keep the original Telegram interface unchanged while integrating the new
   account and messaging transport.
+
+
+## Virtual international account-number tests
+
+- Registration submits a selected supported `country_calling_code`; the client does not generate the random suffix.
+- Login accepts the complete generated account number and rejects malformed input.
+- The API returns `account_number`, never a KR-prefixed identifier.
+- Server integration tests verify uniqueness under concurrent registration and collision retry.
+- The country picker loads the full server-maintained country catalogue and handles loading, empty, and error states.
+- UI copy makes clear that these identifiers are virtual account IDs, not real SIM/SMS phone numbers.
