@@ -16,11 +16,11 @@ that the full messenger is operational.
 The repository has an Android instrumentation test module
 (`TMessagesProj_AppTests`) with AndroidX test runner and JUnit dependencies.
 Its current instrumentation tests cover Telegram networking/database/native
-scheme behavior. A Krutogram-specific instrumentation test class contains seven
+scheme behavior. A Krutogram-specific instrumentation test class contains eight
 local tests covering: HTTPS base URLs, loopback HTTP, rejection of remote
 cleartext HTTP, preservation of the last valid URL after a rejected URL,
 rejection of unsupported URL components/schemes, legacy plaintext-token cleanup,
-and local-session material cleanup. These tests have been added but have not
+local-session material cleanup, and corrupt encrypted-session cleanup. These tests have been added but have not
 yet been executed on an Android device or CI runner.
 
 ## Build configuration notes
