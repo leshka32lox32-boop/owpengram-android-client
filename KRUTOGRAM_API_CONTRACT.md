@@ -89,14 +89,9 @@ Success response has the same account and session-token fields as registration.
 
 Default base URL is `http://127.0.0.1:8000`, suitable only when the API server is running on the same Android device. Configure a remote HTTPS URL through `setBaseUrl()` before using a hosted backend.
 
-## Blocking backend gaps
+## Remaining backend and integration work
 
-The legacy root-level server.py still returns profile data without a token. The new backend/server.py now implements opaque access tokens, server-side token hashes, 30-day expiry, logout and per-device session revocation. It has not yet been deployed to the user's Termux environment or runtime-tested. Refresh-token rotation and all messaging APIs remain future work.
-- random opaque session tokens, storing only token hashes;
-- expiry, rotation, logout/revocation, and per-device session records;
-- authenticated `/me`, chat, message, upload and download routes;
-- request throttling and generic auth failure messages;
-- HTTPS at the public deployment edge.
+The identity/session backend is implemented in `backend/server.py`, but it still needs deployment and runtime verification in the user's Termux environment. Refresh-token rotation is not implemented. The chat, message, group, reaction and receipt APIs exist as backend endpoints, but the Android chat UI is not connected to them. Media transfer, push notifications and production hosting/HTTPS configuration remain future work.
 
 The current app's inherited Telegram MTProto messaging engine cannot consume this REST API. The Android client needs a separate REST/WebSocket messaging layer or a genuinely MTProto-compatible Krutogram server.
 
@@ -140,7 +135,7 @@ The following table and routes are implemented in the separate FastAPI backend.
 
 ### Session storage
 
-Add a dedicated `app_sessions` table in the same SQLite database used by `auth_link`:
+The backend creates and migrates an `app_sessions` table in the same SQLite database as the Krutogram users:
 
 - `id`: opaque text session identifier (UUID hex)
 - `user_id`: foreign key/reference to the existing users row
@@ -166,11 +161,12 @@ Both successful `POST /auth/register` and `POST /auth/login` must create a new d
   },
   "access_token": "opaque-random-token",
   "token_type": "Bearer",
+  "session_id": "opaque-session-id",
   "expires_at": "UTC ISO-8601 timestamp"
 }
 ```
 
-The existing account object must not contain the token. Registration must remain atomic with consuming the one-time bot code and setting the password. Login must issue a token only after the existing PBKDF2 password verification succeeds. Use a documented finite lifetime (initial proposal: 30 days); do not silently extend expiry on every request.
+The existing account object must not contain the token. Registration must remain atomic with consuming the one-time bot code and setting the password. Login must issue a token only after the existing PBKDF2 password verification succeeds. The implemented lifetime is 30 days; requests do not silently extend expiry.
 
 ### Protected routes
 
