@@ -29,8 +29,8 @@ From the existing Termux project root:
     python -m pip install -r backend/requirements.txt
     python -m uvicorn backend.server:app --host 127.0.0.1 --port 8000
 
-Keep the bot and API pointed at the same data/krutogram.db. For access from another device, bind to the intended network interface only behind HTTPS; do not expose plain HTTP publicly.
+Keep the bot and API pointed at the same data/krutogram.db. For access from another device, bind to the intended network interface only behind HTTPS; do not expose plain HTTP publicly.\n\nFor backend tests, install the development requirements and run:\n\n    python -m pip install -r backend/requirements-dev.txt\n    python -m pytest backend/tests
 
 ## Important scope boundary
 
-This backend implements identity, country selection and session lifecycle only. Chats, groups, message sync, media, calls, contacts, gifts, Stars, Gram and admin operations still need their own server APIs and Android integration. No APK or device test is claimed.
+This backend implements identity, country selection and session lifecycle only. Chats, groups, message sync, media, calls, contacts, gifts, Stars, Gram and admin operations still need their own server APIs and Android integration. Backend tests have been added but have not been executed in this environment. No APK or Android device test is claimed.
