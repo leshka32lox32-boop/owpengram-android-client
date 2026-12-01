@@ -286,6 +286,11 @@ public final class KrutogramApiClient {
         execute("GET", "/auth/sessions", null, new Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
+                if (!result.optBoolean("success", false)) {
+                    deliverError(callback, result.optString(
+                            "message", "Сервер не подтвердил получение списка сессий."));
+                    return;
+                }
                 org.json.JSONArray sessions = result.optJSONArray("sessions");
                 if (sessions == null) {
                     deliverError(callback, "Сервер вернул список сессий в неизвестном формате.");
@@ -313,7 +318,22 @@ public final class KrutogramApiClient {
             deliverError(callback, "Некорректный идентификатор сессии.");
             return;
         }
-        execute("DELETE", "/auth/sessions/" + sessionId, null, callback);
+        execute("DELETE", "/auth/sessions/" + sessionId, null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                if (!result.optBoolean("success", false)) {
+                    deliverError(callback, result.optString(
+                            "message", "Сервер не подтвердил отзыв сессии."));
+                    return;
+                }
+                callback.onSuccess(result);
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                if (callback != null) callback.onError(error);
+            }
+        });
     }
 
     /**
