@@ -85,7 +85,7 @@ Default base URL is `http://127.0.0.1:8000`, suitable only when the API server i
 
 ## Blocking backend gaps
 
-The current auth endpoints return profile data but do not issue an access token, refresh token, or revocable session. That is not sufficient for a secure messenger. Before connecting chat APIs, the backend must add:
+The legacy root-level server.py still returns profile data without a token. The new backend/server.py now implements opaque access tokens, server-side token hashes, 30-day expiry, logout and per-device session revocation. It has not yet been deployed to the user's Termux environment or runtime-tested. Refresh-token rotation and all messaging APIs remain future work.
 - random opaque session tokens, storing only token hashes;
 - expiry, rotation, logout/revocation, and per-device session records;
 - authenticated `/me`, chat, message, upload and download routes;
@@ -116,7 +116,7 @@ A self-hosted API running on the owner's phone can serve as the initial host, bu
 
 ## Session response contract (required backend change)
 
-The current backend does **not** issue sessions yet. The Android API client now supports an optional opaque token in successful `/auth/register` and `/auth/login` responses. The backend should add a top-level `access_token` field (preferred; `session_token` is accepted for transition compatibility) and return it only after successful credential verification. The token must be cryptographically random, scoped to one device/session, expire, and be revocable. Store only a secure hash of the token server-side. Never put the token in the `account` profile object or logs.
+The legacy server.py does not issue sessions; the replacement backend/server.py implements the following session contract. The Android API client now supports an optional opaque token in successful `/auth/register` and `/auth/login` responses. The backend should add a top-level `access_token` field (preferred; `session_token` is accepted for transition compatibility) and return it only after successful credential verification. The token must be cryptographically random, scoped to one device/session, expire, and be revocable. Store only a secure hash of the token server-side. Never put the token in the `account` profile object or logs.
 
 Authenticated non-public API requests from the Android client automatically send `Authorization: Bearer <token>` when one has been issued. `/health`, `/auth/login` and `/auth/register` are deliberately excluded. `clearLocalSession()` clears the token on this device only; it does not revoke the server-side session. A server logout/revoke endpoint is still required.
 
@@ -128,7 +128,7 @@ The client-side token handling is preparatory. Until the backend implements and 
 On Android API 23 and newer, the client encrypts opaque session tokens with AES-GCM using a non-exportable key held by Android Keystore. SharedPreferences stores only the ciphertext and IV. If encryption or decryption fails, the client will not send the unreadable persisted token. On API 21-22, a token is held in process memory only and is not persisted. The client also removes the legacy plaintext token preference during startup. This protects local-at-rest storage; it does not replace HTTPS, server-side token hashing, expiry, rotation or revocation.
 
 
-## Required server-side session implementation (not yet implemented)
+## Server-side session implementation (new backend module)
 
 This section is a binding implementation contract for the separate FastAPI backend. It is not evidence that these routes or tables already exist.
 
