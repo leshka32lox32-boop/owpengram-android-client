@@ -30,10 +30,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Small native HTTP client for the existing Krutogram FastAPI auth API.
+ * Small native HTTP client for the Krutogram FastAPI auth API.
  *
  * Current backend contract:
- *   POST /auth/register { account_number, code, password }
+ *   POST /auth/register { country_calling_code, code, password }
  *   POST /auth/login    { account_number, password }
  *   GET  /health
  *
@@ -213,8 +213,8 @@ public final class KrutogramApiClient {
 
     public void register(String countryCallingCode, String code, String password,
                          Callback<Account> callback) {
-        if (isBlank(countryCallingCode) || !countryCallingCode.trim().matches("\\+[1-9][0-9]{0,3}") || isBlank(code) || password == null || password.length() < 8) {
-            deliverError(callback, "Проверь номер аккаунта, код и пароль (минимум 8 символов).");
+        if (isBlank(countryCallingCode) || !countryCallingCode.trim().matches("\\+[1-9][0-9]{0,2}") || isBlank(code) || password == null || password.length() < 8) {
+            deliverError(callback, "Выбери международный код страны, введи код подтверждения и пароль (минимум 8 символов).");
             return;
         }
         JSONObject body = new JSONObject();
@@ -261,7 +261,7 @@ public final class KrutogramApiClient {
                     if (accountJson == null) accountJson = result;
                     String number = accountJson.optString("account_number", "");
                     if (isBlank(number)) {
-                        deliverError(callback, "Сервер вернул профиль без номер аккаунтаа.");
+                        deliverError(callback, "Сервер вернул профиль без номера аккаунта.");
                         return;
                     }
                     account = new Account(accountJson, true);
