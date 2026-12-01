@@ -13,7 +13,7 @@ Krutogram is a Telegram Android fork with its own server infrastructure. Preserv
 - The Android client is built around Telegram's generated TL/RPC model (TLRPC) and ConnectionsManager.
 - The inherited login flow in LoginActivity performs Telegram-style phone authorization and sends requests through the MTProto networking stack.
 - KrutogramApiClient is a separate HTTP client for the current FastAPI /health, /auth/register and /auth/login routes.
-- Current FastAPI auth responses contain profile data but no durable access token, refresh token or revocable device session.
+- The legacy root-level FastAPI server returns profile data without sessions. A replacement backend/server.py now implements opaque access tokens and revocable device sessions, but is not yet deployed or runtime-tested. Refresh-token rotation is still absent.
 - FastAPI does not implement chats, message history, contacts, media, calls, updates, push registration, Stars, gifts or Premium entitlements.
 
 Therefore the existing FastAPI API cannot currently replace Telegram's server. Pointing ConnectionsManager at the FastAPI host would be a protocol error, not a server migration.
