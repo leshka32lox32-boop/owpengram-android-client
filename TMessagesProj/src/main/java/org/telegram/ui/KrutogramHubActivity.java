@@ -136,7 +136,7 @@ public class KrutogramHubActivity extends BaseFragment {
             public void onSuccess(JSONObject result) {
                 JSONObject balances = result.optJSONObject("balances");
                 if (walletText != null) {
-                    walletText.setText("⭐ Stars: " + (balances == null ? 0 : balances.optLong("STARS"))
+                    walletText.setText("⭐ Stars: " + (balances == null ? result.optLong("balance") : balances.optLong("STARS"))
                             + "\n◆ Gram: " + (balances == null ? 0 : balances.optLong("GRAM")));
                 }
             }
@@ -176,9 +176,9 @@ public class KrutogramHubActivity extends BaseFragment {
                 for (int i = 0; i < gifts.length(); i++) {
                     JSONObject gift = gifts.optJSONObject(i);
                     if (gift == null) continue;
-                    labels.add(gift.optString("emoji") + " " + gift.optString("title")
-                            + " — " + gift.optInt("stars_price") + " Stars");
-                    ids.add(gift.optString("id"));
+                    labels.add(gift.optString("emoji") + " " + gift.optString("name")
+                            + " — " + gift.optInt("stars_price") + " Stars · " + gift.optString("rarity"));
+                    ids.add(gift.optString("gift_id"));
                 }
                 new AlertDialog.Builder(getParentActivity())
                         .setTitle("Выбери подарок")
@@ -187,10 +187,18 @@ public class KrutogramHubActivity extends BaseFragment {
                                 String giftId = ids.get(which);
                                 prompt("Отправить подарок", "Номер аккаунта получателя", recipient ->
                                         prompt("Подпись", "Сообщение (необязательно)", message ->
-                                                api.sendGift(recipient, giftId, message, callback(sent -> {
-                                                    showMessage("Подарок отправлен", "Подарок списал Stars с твоего баланса.");
-                                                    loadWallet();
-                                                    loadGifts();
+                                                api.createPrivateChat(recipient, callback(chatResult -> {
+                                                    JSONObject chat = chatResult.optJSONObject("chat");
+                                                    if (chat == null) {
+                                                        showMessage("Ошибка", "Сервер не вернул созданный чат.");
+                                                        return;
+                                                    }
+                                                    api.sendGift(chat.optString("id"), giftId, recipient, message, callback(sent -> {
+                                                        showMessage("Подарок отправлен", "Подарок доставлен в личный чат, Stars списаны с баланса.");
+                                                        loadWallet();
+                                                        loadGifts();
+                                                        loadNfts();
+                                                    })));
                                                 }))));
                             }
                         }).show();
@@ -203,12 +211,12 @@ public class KrutogramHubActivity extends BaseFragment {
     }
 
     private void loadGifts() {
-        api.getGifts(new KrutogramApiClient.Callback<JSONObject>() {
+        api.getCollectibles(new KrutogramApiClient.Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
-                JSONArray gifts = result.optJSONArray("gifts");
+                JSONArray gifts = result.optJSONArray("collectibles");
                 int count = gifts == null ? 0 : gifts.length();
-                if (giftsText != null) giftsText.setText("Подарков в истории: " + count);
+                if (giftsText != null) giftsText.setText("Коллекционных подарков: " + count);
             }
             @Override
             public void onError(KrutogramApiClient.ApiException error) {
@@ -218,10 +226,10 @@ public class KrutogramHubActivity extends BaseFragment {
     }
 
     private void loadNfts() {
-        api.getNfts(new KrutogramApiClient.Callback<JSONObject>() {
+        api.getCollectibles(new KrutogramApiClient.Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
-                JSONArray nfts = result.optJSONArray("nfts");
+                JSONArray nfts = result.optJSONArray("collectibles");
                 int count = nfts == null ? 0 : nfts.length();
                 if (nftsText != null) nftsText.setText("NFT в коллекции: " + count);
                 if (count > 0) {
@@ -230,15 +238,15 @@ public class KrutogramHubActivity extends BaseFragment {
                     for (int i = 0; i < nfts.length(); i++) {
                         JSONObject nft = nfts.optJSONObject(i);
                         if (nft == null) continue;
-                        labels.add(nft.optString("name") + " · " + nft.optString("rarity"));
-                        ids.add(nft.optString("id"));
+                        labels.add(nft.optString("emoji") + " " + nft.optString("name") + " · " + nft.optString("rarity"));
+                        ids.add(nft.optString("instance_id"));
                     }
                     if (nftsText != null) nftsText.setOnClickListener(v ->
                             new AlertDialog.Builder(getParentActivity()).setTitle("Передать NFT")
                                     .setItems(labels.toArray(new String[0]), (d, which) -> {
                                         if (which >= 0 && which < ids.size()) {
                                             prompt("Передача NFT", "Номер аккаунта получателя", recipient ->
-                                                    api.transferNft(ids.get(which), recipient, moved -> {
+                                                    api.transferCollectible(ids.get(which), recipient, callback(moved -> {
                                                         showMessage("NFT передан", "Право владения обновлено на сервере.");
                                                         loadNfts();
                                                     }));
