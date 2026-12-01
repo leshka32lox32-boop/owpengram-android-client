@@ -245,6 +245,64 @@ public final class KrutogramApiClient {
         executeAccount("/auth/login", body, callback);
     }
 
+    /** Fetches the profile belonging to the currently stored server session. */
+    public void getCurrentAccount(Callback<Account> callback) {
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/auth/me", null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                try {
+                    JSONObject account = result.optJSONObject("account");
+                    if (account == null) account = result;
+                    String number = account.optString("kruto_number", "");
+                    if (isBlank(number)) {
+                        deliverError(callback, "Сервер вернул профиль без KR-номера.");
+                        return;
+                    }
+                    callback.onSuccess(new Account(account, true));
+                } catch (Exception error) {
+                    deliverError(callback, "Не удалось прочитать профиль Krutogram.");
+                }
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                if (callback != null) callback.onError(error);
+            }
+        });
+    }
+
+    /**
+     * Revokes the current session on the server before clearing its local token.
+     * If the network fails, the token is retained so the user can retry.
+     */
+    public void logout(Callback<JSONObject> callback) {
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("POST", "/auth/logout", null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                if (!result.optBoolean("success", false)) {
+                    deliverError(callback, result.optString(
+                            "message", "Сервер не подтвердил выход из аккаунта."));
+                    return;
+                }
+                clearLocalSession();
+                if (callback != null) callback.onSuccess(result);
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                if (callback != null) callback.onError(error);
+            }
+        });
+    }
+
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
         // Public auth requests never send the previous token. Keep the current local
