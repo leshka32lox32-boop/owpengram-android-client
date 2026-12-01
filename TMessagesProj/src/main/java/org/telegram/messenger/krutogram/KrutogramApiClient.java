@@ -211,6 +211,31 @@ public final class KrutogramApiClient {
         execute("GET", "/health", null, callback);
     }
 
+    /**
+     * Loads the server-provided country catalogue for account registration.
+     * The backend must implement GET /meta/countries; this endpoint is not
+     * available in the legacy auth backend yet.
+     */
+    public void getCountries(Callback<org.json.JSONArray> callback) {
+        if (callback == null) return;
+        execute("GET", "/meta/countries", null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                org.json.JSONArray countries = result.optJSONArray("countries");
+                if (countries == null) {
+                    deliverError(callback, "Сервер вернул некорректный список стран.");
+                    return;
+                }
+                callback.onSuccess(countries);
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                callback.onError(error);
+            }
+        });
+    }
+
     /** Loads the server-maintained complete country/calling-code catalogue. */
     public void getCountries(Callback<org.json.JSONArray> callback) {
         if (callback == null) return;
