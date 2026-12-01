@@ -82,7 +82,11 @@ The Java API client is a foundation, not a finished login screen. It has not yet
 
 Krutogram will not have KR coins or a coin wallet. The existing backend source currently includes a legacy `coins` field in its account response; that is inherited backend behavior, not a product requirement. The Android client no longer models or displays a coin balance. The backend should remove or deprecate the field when its source is next updated.
 
-The product may support gifts, collectible/NFT-style items and Stars. These must be modelled as separate features with explicit ownership and transfer rules; do not silently treat Stars as KR coins. Gift/NFT issuance and ownership should be server-authoritative and auditable.
+The product supports gifts, collectible/NFT-style items, Stars and Gram as distinct systems. Stars should follow the familiar Telegram-style digital balance concept for supported digital purchases and gifts, subject to Krutogram's own server-side rules. Gram is a separate product system; its precise purpose, issuance, spending and transfer rules are not yet specified and must not be guessed during implementation. Neither Stars nor Gram is a KR coin wallet. Gift/NFT issuance, ownership and transfers must be server-authoritative and auditable.
+
+## Product decision: Premium for everyone
+
+Every Krutogram account receives the full Premium feature set for free by default. There are no paid Premium subscriptions, payment gates, subscription expirations or paid-only Premium tiers. The server should expose Premium as an always-enabled entitlement for all accounts, while still allowing the owner to manage feature flags for maintenance or safety without charging users.
 
 ## Hosting note
 
