@@ -507,6 +507,34 @@ public final class KrutogramApiClient {
         execute("GET", "/wallet", null, callback);
     }
 
+    /** Transfers Stars or Gram atomically between Krutogram accounts. */
+    public void transferCurrency(String recipientAccountNumber, String currency, long amount,
+                                 Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        String recipient = recipientAccountNumber == null ? "" : recipientAccountNumber.trim();
+        String normalizedCurrency = currency == null ? "" : currency.trim().toUpperCase(java.util.Locale.US);
+        if (!recipient.matches("\\+[1-9][0-9]{10,12}")
+                || !("STARS".equals(normalizedCurrency) || "GRAM".equals(normalizedCurrency))
+                || amount <= 0) {
+            deliverError(callback, "Проверь номер, валюту и положительную сумму перевода.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("recipient_account_number", recipient);
+            body.put("currency", normalizedCurrency);
+            body.put("amount", amount);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить перевод.");
+            return;
+        }
+        execute("POST", "/wallet/transfer", body, callback);
+    }
+
     /** Loads the server-authoritative gift catalogue. */
     public void getGiftCatalog(Callback<JSONObject> callback) {
         if (callback == null) return;
