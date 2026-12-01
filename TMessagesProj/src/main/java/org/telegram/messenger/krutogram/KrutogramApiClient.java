@@ -488,6 +488,114 @@ public final class KrutogramApiClient {
         execute("POST", "/chats/" + chatId + "/read", null, callback);
     }
 
+    /** Creates a group with the current account as owner. */
+    public void createGroup(String title, org.json.JSONArray memberAccountNumbers,
+                            Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(title) || title.trim().length() > 128) {
+            deliverError(callback, "Название группы должно содержать от 1 до 128 символов.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("title", title.trim());
+            body.put("member_account_numbers",
+                    memberAccountNumbers == null ? new org.json.JSONArray() : memberAccountNumbers);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить группу.");
+            return;
+        }
+        execute("POST", "/groups", body, callback);
+    }
+
+    /** Adds accounts to a group; the server checks owner/admin permissions. */
+    public void addGroupMembers(String chatId, org.json.JSONArray memberAccountNumbers,
+                                Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (!isValidChatId(chatId) || memberAccountNumbers == null
+                || memberAccountNumbers.length() == 0 || memberAccountNumbers.length() > 199) {
+            deliverError(callback, "Некорректный список участников или идентификатор группы.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("member_account_numbers", memberAccountNumbers);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить список участников.");
+            return;
+        }
+        execute("POST", "/groups/" + chatId + "/members", body, callback);
+    }
+
+    /** Lists group members visible to the current account. */
+    public void getGroupMembers(String chatId, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId)) {
+            deliverError(callback, "Некорректный идентификатор группы.");
+            return;
+        }
+        execute("GET", "/groups/" + chatId + "/members", null, callback);
+    }
+
+    /** Renames a group; the server checks owner/admin permissions. */
+    public void renameGroup(String chatId, String title, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || isBlank(title) || title.trim().length() > 128) {
+            deliverError(callback, "Некорректное название группы или идентификатор.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("title", title.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить название группы.");
+            return;
+        }
+        execute("PATCH", "/groups/" + chatId, body, callback);
+    }
+
+    /** Removes a member from a group; only an owner/admin can perform this action. */
+    public void removeGroupMember(String chatId, String accountNumber,
+                                  Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || isBlank(accountNumber)
+                || !accountNumber.trim().matches("\\+[1-9][0-9]{10,12}")) {
+            deliverError(callback, "Некорректный участник или идентификатор группы.");
+            return;
+        }
+        try {
+            String encodedNumber = java.net.URLEncoder.encode(
+                    accountNumber.trim(), "UTF-8").replace("+", "%20");
+            execute("DELETE", "/groups/" + chatId + "/members/" + encodedNumber,
+                    null, callback);
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            deliverError(callback, "Не удалось подготовить запрос.");
+        }
+    }
+
+    /** Leaves a group unless the current account is its owner. */
+    public void leaveGroup(String chatId, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId)) {
+            deliverError(callback, "Некорректный идентификатор группы.");
+            return;
+        }
+        execute("POST", "/groups/" + chatId + "/leave", null, callback);
+    }
+
+    private static boolean isValidChatId(String chatId) {
+        return !isBlank(chatId) && chatId.length() <= 64
+                && chatId.matches("[A-Za-z0-9_-]+");
+    }
+
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
         // Public auth requests never send the previous token. Keep the current local
