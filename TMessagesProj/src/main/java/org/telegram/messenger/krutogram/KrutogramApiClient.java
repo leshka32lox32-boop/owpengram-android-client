@@ -596,6 +596,104 @@ public final class KrutogramApiClient {
                 && chatId.matches("[A-Za-z0-9_-]+");
     }
 
+    /** Edits a message authored by the current account. */
+    public void editMessage(String chatId, String messageId, String newText,
+                            Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)
+                || isBlank(newText) || newText.trim().length() > 4096) {
+            deliverError(callback, "Некорректное сообщение или идентификатор.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("body", newText.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить сообщение.");
+            return;
+        }
+        execute("PATCH", "/chats/" + chatId + "/messages/" + messageId, body, callback);
+    }
+
+    /** Deletes a message authored by the current account. */
+    public void deleteMessage(String chatId, String messageId, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)) {
+            deliverError(callback, "Некорректный идентификатор сообщения.");
+            return;
+        }
+        execute("DELETE", "/chats/" + chatId + "/messages/" + messageId, null, callback);
+    }
+
+    /** Forwards a message to another chat the current account belongs to. */
+    public void forwardMessage(String sourceChatId, String messageId, String targetChatId,
+                               Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(sourceChatId) || !isValidChatId(messageId)
+                || !isValidChatId(targetChatId)) {
+            deliverError(callback, "Некорректный идентификатор чата или сообщения.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("target_chat_id", targetChatId);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить пересылку.");
+            return;
+        }
+        execute("POST", "/chats/" + sourceChatId + "/messages/" + messageId + "/forward",
+                body, callback);
+    }
+
+    /** Adds an emoji reaction to a message. */
+    public void addMessageReaction(String chatId, String messageId, String reaction,
+                                   Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)
+                || isBlank(reaction) || reaction.trim().length() > 16) {
+            deliverError(callback, "Некорректная реакция или идентификатор.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("reaction", reaction.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить реакцию.");
+            return;
+        }
+        execute("POST", "/chats/" + chatId + "/messages/" + messageId + "/reactions",
+                body, callback);
+    }
+
+    /** Removes the current account's reaction from a message. */
+    public void removeMessageReaction(String chatId, String messageId, String reaction,
+                                      Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId) || isBlank(reaction)) {
+            deliverError(callback, "Некорректная реакция или идентификатор.");
+            return;
+        }
+        try {
+            String encoded = java.net.URLEncoder.encode(reaction.trim(), "UTF-8");
+            execute("DELETE", "/chats/" + chatId + "/messages/" + messageId
+                    + "/reactions/" + encoded, null, callback);
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            deliverError(callback, "Не удалось подготовить запрос.");
+        }
+    }
+
+    /** Retrieves aggregated reactions for a message. */
+    public void getMessageReactions(String chatId, String messageId,
+                                    Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)) {
+            deliverError(callback, "Некорректный идентификатор сообщения.");
+            return;
+        }
+        execute("GET", "/chats/" + chatId + "/messages/" + messageId
+                + "/reactions", null, callback);
+    }
+
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
         // Public auth requests never send the previous token. Keep the current local
