@@ -6,7 +6,7 @@ Krutogram does **not** use a `KR-` prefix or a special KR-number namespace. Each
 
 This document records the actual authentication contract found in the user's existing Krutogram backend source, plus the remaining gaps for a native messenger client.
 
-## Existing endpoints
+## API routes and implementation status
 
 ### Health
 
@@ -16,7 +16,7 @@ Expected response: `{"status":"ok","service":"krutogram"}`.
 
 ### Country and calling-code catalogue
 
-`GET /meta/countries` returns the supported ISO country list and calling codes. The Android registration UI must allow choosing any supported country and must not hardcode a short list. Each country entry contains `iso2`, localized `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
+`GET /meta/countries` is a **required new backend endpoint** (not present in the currently reviewed FastAPI backend). It must return the supported ISO country list and calling codes. The Android registration UI must allow choosing any supported country and must not hardcode a short list. Each country entry contains `iso2`, localized `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
 
 ### First-time app registration
 
@@ -39,7 +39,7 @@ Success response:
   "success": true,
   "message": "Аккаунт зарегистрирован",
   "account": {
-    "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
+    "account_number": "+441234567890",
     "display_name": "..."
   }
 }
@@ -61,9 +61,10 @@ Success response has the same `success/message/account` envelope as registration
 
 ## Android implementation added
 
-`TMessagesProj/src/main/java/org/telegram/messenger/krutogram/KrutogramApiClient.java` is a native Java HTTP client for these three routes. It:
+`TMessagesProj/src/main/java/org/telegram/messenger/krutogram/KrutogramApiClient.java` is a native Java HTTP client for the health, country-catalogue, registration and login routes. It:
 - performs requests off the UI thread and delivers callbacks on the main thread;
-- validates and normalizes account numbers;
+- validates virtual international account numbers and selected calling codes;
+- loads the country/calling-code catalogue through `getCountries()`;
 - supports a configurable API base URL;
 - permits plain HTTP only for loopback development (`127.0.0.1` / `localhost`); remote servers must use HTTPS;
 - does not persist passwords or log credentials.
