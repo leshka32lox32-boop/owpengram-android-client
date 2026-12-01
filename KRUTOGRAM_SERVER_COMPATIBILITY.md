@@ -35,14 +35,14 @@ Costs: much larger Android refactor because Telegram UI screens are coupled to T
 ## Recommended staged implementation
 
 1. Server decision and protocol spike: choose Path A or B explicitly; build a small end-to-end proof for health, login and one authenticated request; do not alter production login until this works.
-2. Secure identity and sessions: KR identifiers are issued by the Krutogram bot, not Telegram SMS. Registration uses a bot-issued one-time code and password. Login must return a random opaque session token (or equivalent protocol authorization key), with server-side expiry, rotation, logout and per-device revocation. Store only token hashes server-side; never log credentials or tokens; require HTTPS remotely.
+2. Secure identity and sessions: virtual international account numbers are issued by the Krutogram bot, not Telegram SMS. Registration lets the user select any supported country; the server creates a unique virtual account number from its calling code plus random digits, and the existing bot-issued one-time code remains the registration proof. Login uses the full generated account number and password. These IDs are not real phone numbers and do not receive SMS. Login must return a random opaque session token (or equivalent protocol authorization key), with server-side expiry, rotation, logout and per-device revocation. Store only token hashes server-side; never log credentials or tokens; require HTTPS remotely.
 3. Core messaging: private chats, groups, membership, send/history, edits/deletes, delivery/read state, update stream, offline sync and media upload/download. Verify two independent accounts can exchange messages without Telegram accounts or servers.
 4. Telegram-style product features: preserve existing screens and add server-backed contacts, channels, stickers, gifts, Stars and Gram. Premium is enabled for every account for free; no purchase flow or expiry. Keep Stars and Gram separate. Do not guess Gram issuance, custody, transfers or value until its intended meaning is confirmed.
 5. Cutover: only after feature-parity tests pass, make Krutogram auth the default launch flow and remove Telegram network dependencies from the user path. Keep a development-only health diagnostic; never silently fall back to Telegram servers.
 
 ## Acceptance tests
 
-- Clean install can register using a bot-issued KR code and sign in using KR identifier + password.
+- Clean install can register using a bot-issued one-time code and a generated virtual international account number and sign in using virtual international account number + password.
 - No phone/SMS/Telegram account is required.
 - Two test accounts can exchange messages while Telegram services are unreachable.
 - Chat history and media survive app restart and server restart.
@@ -55,3 +55,8 @@ Costs: much larger Android refactor because Telegram UI screens are coupled to T
 ## Current status
 
 This is an implementation plan, not a claim that a Krutogram server or independent messaging stack already exists. The current FastAPI API client is only an authentication/health foundation and is not yet wired into the inherited login flow.
+
+
+## Product exclusions and identity
+
+Retire every KR-prefixed identifier and field. Use the server-generated virtual international account number described in `KRUTOGRAM_API_CONTRACT.md`. Casino and all gambling-related features are explicitly excluded. The Telegram UI should remain visually familiar while the app's identity and account flows are Krutogram-owned.
