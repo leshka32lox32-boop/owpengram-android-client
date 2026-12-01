@@ -287,6 +287,9 @@ public final class KrutogramApiClient {
                 URL url = new URL(getBaseUrl() + path);
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod(method);
+                // Never follow redirects with an API request: protected calls carry a Bearer token.
+                // A redirect could otherwise move the request outside the configured server origin.
+                connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
                 connection.setReadTimeout(READ_TIMEOUT_MS);
                 connection.setUseCaches(false);
