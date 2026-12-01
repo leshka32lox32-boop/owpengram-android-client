@@ -2,8 +2,11 @@ package org.telegram.messenger.krutogram;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -15,6 +18,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.util.Base64;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -28,14 +37,20 @@ import java.util.concurrent.Executors;
  *   POST /auth/login    { kruto_number, password }
  *   GET  /health
  *
- * This client intentionally does not store passwords or pretend that the
- * current API issues a durable session token. Session support must be added
- * server-side before authenticated messaging can be integrated.
+ * This client does not store passwords. Opaque server-issued session tokens
+ * are encrypted with Android Keystore on API 23+ and kept in memory only on
+ * older Android versions. The backend must still issue and revoke sessions.
  */
 public final class KrutogramApiClient {
     private static final String PREFS = "krutogram_api";
     private static final String KEY_BASE_URL = "base_url";
-    private static final String KEY_SESSION_TOKEN = "session_token";
+    private static final String KEY_SESSION_TOKEN_CIPHERTEXT = "session_token_ciphertext";
+    private static final String KEY_SESSION_TOKEN_IV = "session_token_iv";
+    private static final String LEGACY_PLAINTEXT_TOKEN_KEY = "session_token";
+    private static final String KEYSTORE_ALIAS = "krutogram_session_aes";
+    private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
+    private static final String AES_TRANSFORMATION = "AES/GCM/NoPadding";
+    private volatile String inMemorySessionToken;
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:8000";
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 15000;
@@ -88,12 +103,70 @@ public final class KrutogramApiClient {
 
     /** Returns the opaque server-issued token, or null before session support is enabled. */
     public String getSessionToken() {
-        return preferences.getString(KEY_SESSION_TOKEN, null);
+        if (inMemorySessionToken != null) return inMemorySessionToken;
+        if (Build.VERSION.SDK_INT < 23) return null;
+        String ciphertext = preferences.getString(KEY_SESSION_TOKEN_CIPHERTEXT, null);
+        String iv = preferences.getString(KEY_SESSION_TOKEN_IV, null);
+        if (ciphertext == null || iv == null) return null;
+        try {
+            Cipher cipher = Cipher.getInstance(AES_TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSessionKey(),
+                    new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+            String token = new String(cipher.doFinal(
+                    Base64.decode(ciphertext, Base64.NO_WRAP)), StandardCharsets.UTF_8);
+            inMemorySessionToken = token;
+            return token;
+        } catch (Exception error) {
+            // A corrupt or unavailable encrypted session must never be sent.
+            clearLocalSession();
+            return null;
+        }
+    }
+
+    private void storeSessionToken(String token) {
+        if (token == null || token.isEmpty()) return;
+        inMemorySessionToken = token;
+        if (Build.VERSION.SDK_INT < 23) return; // No plaintext persistence on API 21-22.
+        try {
+            Cipher cipher = Cipher.getInstance(AES_TRANSFORMATION);
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSessionKey());
+            byte[] ciphertext = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
+            preferences.edit()
+                    .putString(KEY_SESSION_TOKEN_CIPHERTEXT,
+                            Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+                    .putString(KEY_SESSION_TOKEN_IV,
+                            Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
+                    .remove(LEGACY_PLAINTEXT_TOKEN_KEY)
+                    .apply();
+        } catch (Exception error) {
+            // Keep the token in memory only if device keystore encryption fails.
+            preferences.edit().remove(KEY_SESSION_TOKEN_CIPHERTEXT)
+                    .remove(KEY_SESSION_TOKEN_IV).remove(LEGACY_PLAINTEXT_TOKEN_KEY).apply();
+        }
+    }
+
+    private SecretKey getOrCreateSessionKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+        keyStore.load(null);
+        java.security.Key existing = keyStore.getKey(KEYSTORE_ALIAS, null);
+        if (existing instanceof SecretKey) return (SecretKey) existing;
+        KeyGenerator generator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
+        generator.init(new KeyGenParameterSpec.Builder(KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+        return generator.generateKey();
     }
 
     /** Clears the local token. Server-side revocation must also be implemented. */
     public void clearLocalSession() {
-        preferences.edit().remove(KEY_SESSION_TOKEN).apply();
+        inMemorySessionToken = null;
+        preferences.edit().remove(KEY_SESSION_TOKEN_CIPHERTEXT)
+                .remove(KEY_SESSION_TOKEN_IV)
+                .remove(LEGACY_PLAINTEXT_TOKEN_KEY).apply();
     }
 
     /**
@@ -187,7 +260,7 @@ public final class KrutogramApiClient {
                     }
                     boolean hasSession = !sessionToken.isEmpty();
                     if (hasSession) {
-                        preferences.edit().putString(KEY_SESSION_TOKEN, sessionToken).apply();
+                        storeSessionToken(sessionToken);
                     }
                     callback.onSuccess(new Account(account, hasSession));
                 } catch (JSONException error) {
