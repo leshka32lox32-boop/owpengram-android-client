@@ -247,6 +247,7 @@ public final class KrutogramApiClient {
 
     /** Fetches the profile belonging to the currently stored server session. */
     public void getCurrentAccount(Callback<Account> callback) {
+        if (callback == null) return;
         if (getSessionToken() == null) {
             deliverError(callback, "Нет активной сессии Krutogram.");
             return;
@@ -280,6 +281,7 @@ public final class KrutogramApiClient {
      * If the network fails, the token is retained so the user can retry.
      */
     public void logout(Callback<JSONObject> callback) {
+        if (callback == null) return;
         if (getSessionToken() == null) {
             deliverError(callback, "Нет активной сессии Krutogram.");
             return;
