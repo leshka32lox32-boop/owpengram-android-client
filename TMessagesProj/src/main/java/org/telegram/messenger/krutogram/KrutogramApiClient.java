@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 public final class KrutogramApiClient {
     private static final String PREFS = "krutogram_api";
     private static final String KEY_BASE_URL = "base_url";
+    private static final String KEY_SESSION_TOKEN = "session_token";
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:8000";
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 15000;
@@ -53,10 +54,12 @@ public final class KrutogramApiClient {
     public static final class Account {
         public final String krutoNumber;
         public final String displayName;
+        public final boolean hasSession;
 
-        private Account(JSONObject json) throws JSONException {
+        private Account(JSONObject json, boolean hasSession) throws JSONException {
             krutoNumber = json.getString("kruto_number");
             displayName = json.optString("display_name", "");
+            this.hasSession = hasSession;
         }
     }
 
@@ -81,6 +84,16 @@ public final class KrutogramApiClient {
 
     public String getBaseUrl() {
         return preferences.getString(KEY_BASE_URL, DEFAULT_BASE_URL);
+    }
+
+    /** Returns the opaque server-issued token, or null before session support is enabled. */
+    public String getSessionToken() {
+        return preferences.getString(KEY_SESSION_TOKEN, null);
+    }
+
+    /** Clears the local token. Server-side revocation must also be implemented. */
+    public void clearLocalSession() {
+        preferences.edit().remove(KEY_SESSION_TOKEN).apply();
     }
 
     /**
@@ -168,7 +181,15 @@ public final class KrutogramApiClient {
                         return;
                     }
                     JSONObject account = result.getJSONObject("account");
-                    callback.onSuccess(new Account(account));
+                    String sessionToken = result.optString("access_token", "");
+                    if (sessionToken.isEmpty()) {
+                        sessionToken = result.optString("session_token", "");
+                    }
+                    boolean hasSession = !sessionToken.isEmpty();
+                    if (hasSession) {
+                        preferences.edit().putString(KEY_SESSION_TOKEN, sessionToken).apply();
+                    }
+                    callback.onSuccess(new Account(account, hasSession));
                 } catch (JSONException error) {
                     deliverError(callback, "Сервер вернул ответ в неизвестном формате.");
                 }
@@ -193,6 +214,15 @@ public final class KrutogramApiClient {
                 connection.setReadTimeout(READ_TIMEOUT_MS);
                 connection.setUseCaches(false);
                 connection.setRequestProperty("Accept", "application/json");
+
+                // Do not attach a stored session to public auth or health endpoints.
+                boolean publicEndpoint = "/health".equals(path)
+                        || "/auth/login".equals(path)
+                        || "/auth/register".equals(path);
+                String sessionToken = publicEndpoint ? null : getSessionToken();
+                if (sessionToken != null && !sessionToken.isEmpty()) {
+                    connection.setRequestProperty("Authorization", "Bearer " + sessionToken);
+                }
 
                 if (body != null) {
                     connection.setDoOutput(true);
