@@ -395,6 +395,99 @@ public final class KrutogramApiClient {
         });
     }
 
+    /** Creates or returns a private chat with an existing Krutogram account. */
+    public void createPrivateChat(String peerAccountNumber, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(peerAccountNumber)
+                || !peerAccountNumber.trim().matches("\\+[1-9][0-9]{10,12}")) {
+            deliverError(callback, "Некорректный номер аккаунта.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("peer_account_number", peerAccountNumber.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить запрос.");
+            return;
+        }
+        execute("POST", "/chats", body, callback);
+    }
+
+    /** Loads the current account's chat list. */
+    public void getChats(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/chats", null, callback);
+    }
+
+    /** Loads a page of messages. The server enforces chat membership. */
+    public void getMessages(String chatId, int limit, Long before,
+                            Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(chatId) || chatId.length() > 64
+                || !chatId.matches("[A-Za-z0-9_-]+")) {
+            deliverError(callback, "Некорректный идентификатор чата.");
+            return;
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        String path = "/chats/" + chatId + "/messages?limit=" + safeLimit;
+        if (before != null && before > 0) path += "&before=" + before;
+        execute("GET", path, null, callback);
+    }
+
+    /** Sends a text message to a chat. */
+    public void sendMessage(String chatId, String message,
+                            Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(chatId) || chatId.length() > 64
+                || !chatId.matches("[A-Za-z0-9_-]+")) {
+            deliverError(callback, "Некорректный идентификатор чата.");
+            return;
+        }
+        if (isBlank(message) || message.trim().length() > 4096) {
+            deliverError(callback, "Сообщение должно содержать от 1 до 4096 символов.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("body", message.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить сообщение.");
+            return;
+        }
+        execute("POST", "/chats/" + chatId + "/messages", body, callback);
+    }
+
+    /** Records that the current account has read the chat. */
+    public void markChatRead(String chatId, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(chatId) || chatId.length() > 64
+                || !chatId.matches("[A-Za-z0-9_-]+")) {
+            deliverError(callback, "Некорректный идентификатор чата.");
+            return;
+        }
+        execute("POST", "/chats/" + chatId + "/read", null, callback);
+    }
+
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
         // Public auth requests never send the previous token. Keep the current local
