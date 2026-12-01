@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
  * Current backend contract:
  *   POST /auth/register { country_calling_code, code, password }
  *   POST /auth/login    { account_number, password }
+ *   GET  /meta/countries
  *   GET  /health
  *
  * This client does not store passwords. Opaque server-issued session tokens
