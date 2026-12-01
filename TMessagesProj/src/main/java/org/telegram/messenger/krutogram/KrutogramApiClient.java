@@ -255,18 +255,21 @@ public final class KrutogramApiClient {
         execute("GET", "/auth/me", null, new Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
+                final Account account;
                 try {
-                    JSONObject account = result.optJSONObject("account");
-                    if (account == null) account = result;
-                    String number = account.optString("kruto_number", "");
+                    JSONObject accountJson = result.optJSONObject("account");
+                    if (accountJson == null) accountJson = result;
+                    String number = accountJson.optString("kruto_number", "");
                     if (isBlank(number)) {
                         deliverError(callback, "Сервер вернул профиль без KR-номера.");
                         return;
                     }
-                    callback.onSuccess(new Account(account, true));
-                } catch (Exception error) {
+                    account = new Account(accountJson, true);
+                } catch (JSONException error) {
                     deliverError(callback, "Не удалось прочитать профиль Krutogram.");
+                    return;
                 }
+                callback.onSuccess(account);
             }
 
             @Override
