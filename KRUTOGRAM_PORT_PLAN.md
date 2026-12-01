@@ -54,7 +54,7 @@ Implemented on this branch:
 - Persistent registration-code and login throttling: eight failed attempts per IP (registration) or account/IP pair (login) in a 15-minute window, followed by a 15-minute lockout.
 
 Still required before stage 2 can be called complete:
-- Add country-code discovery/selection to the registration form instead of requiring manual code entry.
+- Verify the server-backed country picker and registration flow against the deployed Termux backend.
 - Verify registration, login, restart/session restore, logout and revocation against the deployed Termux backend.
 - Add server URL configuration for remote deployments; the default remains loopback for same-device Termux development.
 - Add and run automated tests, then compile and test the Android app on a device.
