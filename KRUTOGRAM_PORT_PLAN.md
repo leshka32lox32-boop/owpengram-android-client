@@ -59,7 +59,7 @@ Still required before stage 2 can be called complete:
 - Add server URL configuration for remote deployments; the default remains loopback for same-device Termux development.
 - Add and run automated tests, then compile and test the Android app on a device.
 
-The native login UI is now connected to the Krutogram API for normal login mode, including registration, session restore and logout. Successful API authentication does **not** yet enter the messenger: the inherited chat/data layer still uses Telegram MTProto. No APK build or end-to-end device test is claimed.
+The native login UI is now connected to the Krutogram API for normal login mode, including registration, session restore, logout, a server-backed country picker and a device-session list with revocation of other sessions. Successful API authentication does **not** yet enter the messenger: the inherited chat/data layer still uses Telegram MTProto. No APK build or end-to-end device test is claimed.
 
 ## Messaging architecture
 
