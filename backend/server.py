@@ -196,6 +196,23 @@ async def _ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_messages_chat_time
             ON messages(chat_id, created_at DESC)
         """)
+        cur = await con.execute("PRAGMA table_info(messages)")
+        message_columns = {row[1] for row in await cur.fetchall()}
+        if "forwarded_from_id" not in message_columns:
+            await con.execute("ALTER TABLE messages ADD COLUMN forwarded_from_id TEXT")
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS message_reactions (
+                message_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                reaction TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(message_id, user_id, reaction)
+            )
+        """)
+        await con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_reactions_message
+            ON message_reactions(message_id)
+        """)
         await con.commit()
 
 
@@ -438,6 +455,17 @@ class CreatePrivateChatRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     body: str = Field(min_length=1, max_length=4096)
 
+class EditMessageRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=4096)
+
+
+class ForwardMessageRequest(BaseModel):
+    target_chat_id: str = Field(min_length=1, max_length=64)
+
+
+class ReactMessageRequest(BaseModel):
+    reaction: str = Field(min_length=1, max_length=16)
+
 class CreateGroupRequest(BaseModel):
     title: str = Field(min_length=1, max_length=128)
     member_account_numbers: list[str] = Field(default_factory=list, max_length=199)
@@ -595,6 +623,150 @@ async def mark_chat_read(
         """, (now, chat_id, int(session["user_id"])))
         await con.commit()
     return {"success": True}
+
+
+@app.patch("/chats/{chat_id}/messages/{message_id}")
+async def edit_message(
+    chat_id: str,
+    message_id: str,
+    data: EditMessageRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    body = data.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="Сообщение не может быть пустым.")
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            UPDATE messages SET body=?, edited_at=?
+            WHERE id=? AND chat_id=? AND sender_id=? AND deleted_at IS NULL
+        """, (body, now, message_id, chat_id, int(session["user_id"])))
+        await con.commit()
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено или нельзя редактировать.")
+    return {"success": True, "message": {"id": message_id, "body": body, "edited_at": _iso_now(now)}}
+
+
+@app.delete("/chats/{chat_id}/messages/{message_id}")
+async def delete_message(
+    chat_id: str,
+    message_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            UPDATE messages SET body='', deleted_at=?
+            WHERE id=? AND chat_id=? AND sender_id=? AND deleted_at IS NULL
+        """, (now, message_id, chat_id, int(session["user_id"])))
+        await con.commit()
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено или нельзя удалить.")
+    return {"success": True}
+
+
+@app.post("/chats/{chat_id}/messages/{message_id}/forward")
+async def forward_message(
+    chat_id: str,
+    message_id: str,
+    data: ForwardMessageRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    now = int(time.time())
+    new_id = uuid.uuid4().hex
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, user_id)
+        await _require_chat_member(con, data.target_chat_id, user_id)
+        cur = await con.execute("""
+            SELECT body FROM messages
+            WHERE id=? AND chat_id=? AND deleted_at IS NULL
+        """, (message_id, chat_id))
+        row = await cur.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Исходное сообщение не найдено.")
+        await con.execute("""
+            INSERT INTO messages(id, chat_id, sender_id, body, created_at, forwarded_from_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (new_id, data.target_chat_id, user_id, row[0], now, message_id))
+        await con.commit()
+    return {"success": True, "message": {
+        "id": new_id, "chat_id": data.target_chat_id, "sender_id": user_id,
+        "body": row[0], "created_at": _iso_now(now), "forwarded": True,
+    }}
+
+
+@app.post("/chats/{chat_id}/messages/{message_id}/reactions")
+async def add_message_reaction(
+    chat_id: str,
+    message_id: str,
+    data: ReactMessageRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    reaction = data.reaction.strip()
+    if not reaction or len(reaction) > 16:
+        raise HTTPException(status_code=422, detail="Некорректная реакция.")
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, user_id)
+        cur = await con.execute("""
+            SELECT 1 FROM messages WHERE id=? AND chat_id=? AND deleted_at IS NULL
+        """, (message_id, chat_id))
+        if await cur.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+        await con.execute("""
+            INSERT OR IGNORE INTO message_reactions(message_id, user_id, reaction, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (message_id, user_id, reaction, int(time.time())))
+        await con.commit()
+        cur = await con.execute("""
+            SELECT reaction, COUNT(*) FROM message_reactions
+            WHERE message_id=? GROUP BY reaction ORDER BY reaction
+        """, (message_id,))
+        rows = await cur.fetchall()
+    return {"success": True, "reactions": [{"reaction": row[0], "count": row[1]} for row in rows]}
+
+
+@app.delete("/chats/{chat_id}/messages/{message_id}/reactions/{reaction}")
+async def remove_message_reaction(
+    chat_id: str,
+    message_id: str,
+    reaction: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, user_id)
+        cur = await con.execute("""
+            DELETE FROM message_reactions
+            WHERE message_id=? AND user_id=? AND reaction=?
+              AND message_id IN (SELECT id FROM messages WHERE chat_id=?)
+        """, (message_id, user_id, reaction, chat_id))
+        await con.commit()
+    return {"success": True}
+
+
+@app.get("/chats/{chat_id}/messages/{message_id}/reactions")
+async def get_message_reactions(
+    chat_id: str,
+    message_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            SELECT 1 FROM messages WHERE id=? AND chat_id=? AND deleted_at IS NULL
+        """, (message_id, chat_id))
+        if await cur.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+        cur = await con.execute("""
+            SELECT reaction, COUNT(*) FROM message_reactions
+            WHERE message_id=? GROUP BY reaction ORDER BY reaction
+        """, (message_id,))
+        rows = await cur.fetchall()
+    return {"success": True, "reactions": [{"reaction": row[0], "count": row[1]} for row in rows]}
 
 
 async def _require_group_manager(con: aiosqlite.Connection, chat_id: str, user_id: int) -> None:
