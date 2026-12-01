@@ -4,7 +4,7 @@ Krutogram does **not** use a `KR-` prefix or a special KR-number namespace. Each
 
 # Krutogram Android API integration
 
-This document defines the target API contract for the independent Krutogram messenger and records the migration gaps. The currently reviewed backend is legacy: it still uses the old identifier field, does not expose the country catalogue, and does not issue secure session tokens. The target contract below is not implemented server-side yet.
+This document describes the independent Krutogram API. The FastAPI backend under `backend/server.py` now implements the country catalogue, virtual account registration/login, opaque bearer sessions and session management. The Android login UI is connected to these identity routes. Messaging UI integration remains a separate unfinished milestone.
 
 ## API routes and implementation status
 
@@ -16,7 +16,7 @@ Expected response: `{"status":"ok","service":"krutogram"}`.
 
 ### Country and calling-code catalogue
 
-`GET /meta/countries` is a **required new backend endpoint** (not present in the currently reviewed FastAPI backend). It must return the supported ISO country list and calling codes. The Android registration UI must allow choosing any supported country and must not hardcode a short list. Each country entry contains `iso2`, localized `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
+`GET /meta/countries` is implemented in the FastAPI backend. The Android registration UI loads the server catalogue and presents a country picker; it does not hardcode a short list. Each country entry contains `iso2`, `name`, and `calling_code` (for example `+44`). This is a virtual account identifier only: it does not activate a SIM, receive SMS, or represent ownership of a real telephone number.
 
 Required response shape:
 ```json
@@ -39,11 +39,12 @@ JSON request:
 {
   "country_calling_code": "+44",
   "code": "8-digit-code-from-bot",
-  "password": "at-least-8-characters"
+  "password": "at-least-8-characters",
+  "device_label": "Android device"
 }
 ```
 
-The one-time link code is issued by the Telegram bot's `/link` flow, is tied to the user who requested it, expires after five minutes, and is marked used after successful registration. The client sends the selected international calling code; the server generates and returns the final synthetic account number. This is a required backend migration; the legacy backend does not yet implement this request/response shape.
+The one-time link code is issued by the Telegram bot's link flow, is tied to the user who requested it, expires after five minutes, and is marked used after successful registration. The client sends the selected international calling code and an optional device label; the server generates the final virtual account number and creates a 30-day session.
 
 Success response:
 ```json
@@ -53,7 +54,11 @@ Success response:
   "account": {
     "account_number": "+441234567890",
     "display_name": "..."
-  }
+  },
+  "access_token": "opaque-random-token",
+  "token_type": "Bearer",
+  "session_id": "opaque-session-id",
+  "expires_at": "UTC ISO-8601 timestamp"
 }
 ```
 
@@ -65,11 +70,12 @@ JSON request:
 ```json
 {
   "account_number": "INTERNATIONAL-ACCOUNT-NUMBER",
-  "password": "..."
+  "password": "...",
+  "device_label": "Android device"
 }
 ```
 
-Success response has the same `success/message/account` envelope as registration.
+Success response has the same account and session-token fields as registration.
 
 ## Android implementation added
 
@@ -96,7 +102,7 @@ The current app's inherited Telegram MTProto messaging engine cannot consume thi
 
 ## Important
 
-The Java API client is a foundation, not a finished login screen. It has not yet been wired into `LoginActivity` or runtime-tested on a device. The inherited phone-number/MTProto login remains present until the replacement flow is implemented and tested.
+The native `KrutogramLoginView` is wired into `LoginActivity` for normal login mode. It supports login, bot-code registration, server-backed country selection, saved-session validation, logout and listing/revoking other device sessions. Successful identity authentication does not yet open the messenger because the inherited chat list and message UI still use Telegram MTProto. The Android app has not yet been device-runtime-tested.
 
 
 ## Product decision: no coin economy
@@ -114,9 +120,9 @@ Every Krutogram account receives the full Premium feature set for free by defaul
 A self-hosted API running on the owner's phone can serve as the initial host, but it is available only while the phone, network and server process remain reachable. Use persistent backups and avoid storing irreplaceable collectible ownership solely in volatile app state. A stable always-on host can be considered later without changing the client-facing API.
 
 
-## Session response contract (required backend change)
+## Session response contract (implemented backend)
 
-The legacy server.py does not issue sessions; the replacement backend/server.py implements the following session contract. The Android API client now supports an optional opaque token in successful `/auth/register` and `/auth/login` responses. The backend should add a top-level `access_token` field (preferred; `session_token` is accepted for transition compatibility) and return it only after successful credential verification. The token must be cryptographically random, scoped to one device/session, expire, and be revocable. Store only a secure hash of the token server-side. Never put the token in the `account` profile object or logs.
+The FastAPI backend issues sessions through `backend/server.py`. The Android API client stores the opaque token securely and uses it for protected routes. successful `/auth/register` and `/auth/login` responses. The backend should add a top-level `access_token` field (preferred; `session_token` is accepted for transition compatibility) and return it only after successful credential verification. The token must be cryptographically random, scoped to one device/session, expire, and be revocable. Store only a secure hash of the token server-side. Never put the token in the `account` profile object or logs.
 
 Authenticated non-public API requests from the Android client automatically send `Authorization: Bearer <token>` when one has been issued. `/health`, `/auth/login` and `/auth/register` are deliberately excluded. `clearLocalSession()` clears the token on this device only; it does not revoke the server-side session. A server logout/revoke endpoint is still required.
 
@@ -130,13 +136,13 @@ On Android API 23 and newer, the client encrypts opaque session tokens with AES-
 
 ## Server-side session implementation (new backend module)
 
-This section is a binding implementation contract for the separate FastAPI backend. It is not evidence that these routes or tables already exist.
+The following table and routes are implemented in the separate FastAPI backend.
 
 ### Session storage
 
 Add a dedicated `app_sessions` table in the same SQLite database used by `auth_link`:
 
-- `id`: integer primary key
+- `id`: opaque text session identifier (UUID hex)
 - `user_id`: foreign key/reference to the existing users row
 - `token_hash`: unique SHA-256 digest of a cryptographically random opaque token; never store the raw token
 - `created_at`: UTC timestamp
@@ -144,7 +150,7 @@ Add a dedicated `app_sessions` table in the same SQLite database used by `auth_l
 - `revoked_at`: nullable UTC timestamp
 - `device_label`: optional bounded descriptive label, never trusted for authorization
 
-Create indexes on `token_hash`, `user_id`, and `expires_at`. Generate at least 32 random bytes using Python's `secrets.token_urlsafe(32)`. Return the raw token exactly once, only in the successful TLS response. Compare token digests using constant-time comparison where application-level comparisons are required. Never log Authorization headers or raw tokens.
+Create indexes on `token_hash`, `user_id`, and `expires_at`. The current implementation generates the token with Python's `secrets.token_urlsafe(48)`. Return the raw token exactly once, only in the successful TLS response. Compare token digests using constant-time comparison where application-level comparisons are required. Never log Authorization headers or raw tokens.
 
 ### Authentication lifecycle
 
@@ -171,7 +177,7 @@ The existing account object must not contain the token. Registration must remain
 - `GET /auth/me`: return the authenticated account profile.
 - `POST /auth/logout`: revoke only the current session.
 - `GET /auth/sessions`: list the current account's active sessions without token material.
-- `DELETE /auth/sessions/{session_id}`: revoke another session belonging to the same account, subject to re-authentication/owner policy.
+- `DELETE /auth/sessions/{session_id}`: revoke an active session belonging to the authenticated account. The Android UI offers revocation for other devices and leaves the current device's session alone.
 
 A shared FastAPI dependency must parse `Authorization: Bearer`, hash the presented token, and accept it only if a matching row exists, is not revoked, and has not expired. All future chats, messages, media, gifts, Stars and Gram endpoints must use that dependency. Return 401 for missing, invalid, expired or revoked sessions. Do not trust a user_id supplied in request JSON to select the acting account.
 
@@ -228,7 +234,7 @@ Never include raw tokens, token hashes, passwords, or secrets in session-list re
 ### Security and operational requirements
 
 - Deploy public API only behind HTTPS; do not enable wildcard CORS for a native Android-only API without a concrete web-client requirement.
-- Add per-IP and per-account rate limits to login and registration; use generic login failure messages to reduce account enumeration.
+- Persistent login and registration throttling is implemented: eight failed attempts per 15-minute window followed by a 15-minute lockout. Login failures use a generic account/password message.
 - Keep password hashing parameters explicit and versioned so they can be upgraded.
 - Use SQLite transactions for session creation, code consumption and revocation.
 - Provide a database backup/migration before deploying the new table.
