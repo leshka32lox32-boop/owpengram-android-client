@@ -29,7 +29,7 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 - README replaced with an accurate Krutogram bootstrap status.
 - Added `KrutogramApiClient.java` for the existing FastAPI routes:
   - `GET /health`
-  - `POST /auth/register` with `account_number`, bot-issued `code`, and `password`
+  - `POST /auth/register` with `country_calling_code`, bot-issued `code`, and `password`; the server generates `account_number`
   - `POST /auth/login` with `account_number` and `password`
 - The API client runs network calls off the UI thread, reports results on the main thread, supports a configurable base URL, permits plain HTTP only for loopback development, and does not store passwords.
 - Added `KRUTOGRAM_API_CONTRACT.md` describing the actual backend contract and missing functionality.
@@ -98,7 +98,7 @@ This list is the target scope, not a claim that these features are already imple
 - The number is an internal Krutogram account identifier only. It is **not** a real carrier number, does not require a SIM/eSIM, SMS delivery, phone ownership or Telegram account, and must never be used to call or message a real phone.
 - Enforce uniqueness in the database with a unique constraint and retry generation on collision. Return the assigned `account_number` after successful registration; login uses that exact number plus the account password.
 - Store the selected `country_calling_code` and generated `account_number` as separate server fields. Keep the calling-code catalogue versioned and sourced from an authoritative international numbering list; country labels/flags are display metadata, not identity.
-- Do not call these identifiers “generated account numbers” or “generated account numbers”. The account number is simply the Krutogram number.
+- Do not call these identifiers “KR numbers” or “KR identifiers”. The account number is simply the Krutogram number.
 
 
 ## Explicitly excluded
