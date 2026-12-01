@@ -15,7 +15,8 @@ This is the first independent FastAPI backend milestone for the Android client.
 - Authenticated private-chat creation, chat listing, message history, message sending and read timestamps.
 - Group creation, member listing, adding/removing members, group rename and leave operations with owner/admin authorization.
 - Message editing/deletion by the author, forwarding between chats, and add/remove/list reaction APIs.
-- Authenticated WebSocket chat connections with live message, edit, delete, reaction and read events.
+- Authenticated WebSocket chat connections with live message, edit, delete, reaction, delivery and read events.
+- Per-recipient delivered/read timestamps, plus Android client methods to acknowledge delivery and retrieve receipts.
 - Android OkHttp WebSocket client methods to connect/disconnect per chat; sockets close when the local session is cleared.
 - Every chat and message endpoint checks authenticated membership; message bodies are limited to 4,096 characters.
 - No KR-number namespace, KR coins, casino, betting or gambling features.
