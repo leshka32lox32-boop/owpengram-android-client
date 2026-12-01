@@ -213,6 +213,19 @@ async def _ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_reactions_message
             ON message_reactions(message_id)
         """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS message_receipts (
+                message_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                delivered_at INTEGER,
+                read_at INTEGER,
+                PRIMARY KEY(message_id, user_id)
+            )
+        """)
+        await con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_message_receipts_user
+            ON message_receipts(user_id, message_id)
+        """)
         await con.commit()
 
 
@@ -695,6 +708,14 @@ async def send_message(
             INSERT INTO messages(id, chat_id, sender_id, body, created_at)
             VALUES (?, ?, ?, ?, ?)
         """, (message_id, chat_id, int(session["user_id"]), body, now))
+        cur = await con.execute(
+            "SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>?",
+            (chat_id, int(session["user_id"])),
+        )
+        recipients = [int(row[0]) for row in await cur.fetchall()]
+        await con.executemany("""
+            INSERT INTO message_receipts(message_id, user_id) VALUES (?, ?)
+        """, [(message_id, recipient_id) for recipient_id in recipients])
         await con.commit()
     message = {
         "id": message_id, "chat_id": chat_id, "sender_id": int(session["user_id"]),
@@ -715,6 +736,12 @@ async def mark_chat_read(
         await con.execute("""
             UPDATE chat_members SET last_read_at=? WHERE chat_id=? AND user_id=?
         """, (now, chat_id, int(session["user_id"])))
+        await con.execute("""
+            UPDATE message_receipts SET delivered_at=COALESCE(delivered_at, ?), read_at=?
+            WHERE user_id=? AND message_id IN (
+                SELECT id FROM messages WHERE chat_id=? AND sender_id<>?
+            )
+        """, (now, now, int(session["user_id"]), chat_id, int(session["user_id"])))
         await con.commit()
     await chat_socket_hub.publish(chat_id, {"type": "chat.read",
                                             "user_id": int(session["user_id"]),
@@ -794,6 +821,14 @@ async def forward_message(
             INSERT INTO messages(id, chat_id, sender_id, body, created_at, forwarded_from_id)
             VALUES (?, ?, ?, ?, ?, ?)
         """, (new_id, data.target_chat_id, user_id, row[0], now, message_id))
+        cur = await con.execute(
+            "SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>?",
+            (data.target_chat_id, user_id),
+        )
+        recipients = [int(row[0]) for row in await cur.fetchall()]
+        await con.executemany("""
+            INSERT INTO message_receipts(message_id, user_id) VALUES (?, ?)
+        """, [(new_id, recipient_id) for recipient_id in recipients])
         await con.commit()
     message = {"id": new_id, "chat_id": data.target_chat_id, "sender_id": user_id,
                "body": row[0], "created_at": _iso_now(now), "forwarded": True,
