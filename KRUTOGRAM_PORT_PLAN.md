@@ -38,7 +38,7 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 
 The existing authentication routes return account profile data but no session token. They can verify registration/login, but they cannot safely authorize subsequent chat requests. Before messenger integration, add opaque, expiring, revocable sessions and authenticated endpoints.
 
-The existing backend source also shows first-time app registration through an eight-digit Telegram bot `/link` code, expiring after five minutes. After that, the user signs in with their internal international account number and app password. This is distinct from Telegram phone-number login.
+First-time app registration uses an eight-digit Telegram bot `/link` code, expiring after five minutes. The user selects an international calling code; the server generates a globally unique synthetic account number by appending random digits. Later login uses that account number and app password. It is an account ID, not a real phone number, and does not use SMS or carrier services.
 
 ## Messaging architecture
 
