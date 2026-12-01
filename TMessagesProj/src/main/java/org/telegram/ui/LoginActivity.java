@@ -9978,6 +9978,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private final TextView sessionView;
         private final TextView sessionsView;
         private final TextView logoutView;
+        private final TextView hubView;
         private String[] countryLabels = new String[0];
         private String[] countryValues = new String[0];
         private boolean countriesLoaded;
@@ -10066,6 +10067,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             logoutView.setVisibility(GONE);
             logoutView.setOnClickListener(v -> logout());
             addView(logoutView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            hubView = new TextView(context);
+            hubView.setText("Открыть тестовый Krutogram");
+            hubView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            hubView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            hubView.setGravity(Gravity.CENTER);
+            hubView.setPadding(0, AndroidUtilities.dp(16), 0, AndroidUtilities.dp(12));
+            hubView.setVisibility(GONE);
+            hubView.setOnClickListener(v -> LoginActivity.this.presentFragment(new KrutogramHubActivity()));
+            addView(hubView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             setRegistrationMode(false);
         }
@@ -10172,6 +10183,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         sessionView.setVisibility(VISIBLE);
                         logoutView.setVisibility(VISIBLE);
                         sessionsView.setVisibility(VISIBLE);
+                        hubView.setVisibility(VISIBLE);
                         statusView.setText("Сессия Krutogram активна.");
                         accountField.setText(account.accountNumber);
                     }
@@ -10244,7 +10256,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     sessionView.setVisibility(VISIBLE);
                     logoutView.setVisibility(VISIBLE);
                     sessionsView.setVisibility(VISIBLE);
-                    statusView.setText("Авторизация Krutogram подтверждена сервером. Подключение чатов к этому аккаунту — следующий этап.");
+                    hubView.setVisibility(VISIBLE);
+                    statusView.setText("Авторизация подтверждена. Открой тестовый Krutogram ниже.");
                 }
 
                 @Override
@@ -10333,6 +10346,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     sessionView.setVisibility(GONE);
                     sessionsView.setVisibility(GONE);
                     logoutView.setVisibility(GONE);
+                    hubView.setVisibility(GONE);
                     passwordField.setText("");
                     statusView.setText("Вы вышли из Krutogram.");
                 }
