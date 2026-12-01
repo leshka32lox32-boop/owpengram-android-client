@@ -269,6 +269,8 @@ async def _consume_auth_attempt(
         (attempts, blocked_until, attempt_key),
     )
     if blocked_until is not None:
+        # Persist the lockout before returning the rate-limit response.
+        await con.commit()
         raise HTTPException(status_code=429, detail="Слишком много попыток. Повтори позже.")
 
 
