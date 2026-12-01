@@ -143,6 +143,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SRPHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.krutogram.KrutogramApiClient;
 import org.telegram.messenger.Utilities;
 import org.telegram.owpengram.EmailSignupPhone;
 import org.telegram.owpengram.OwpengramServers;
@@ -267,7 +268,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             // a second plain PhoneView instance, reusing all of its existing
             // country-picker/SIM-permission logic unchanged instead of
             // duplicating any of it.
-            VIEW_PHONE_FALLBACK = 19;
+            VIEW_PHONE_FALLBACK = 19,
+            VIEW_KRUTOGRAM_LOGIN = 20;
 
     public final static int COUNTRY_STATE_NOT_SET_OR_VALID = 0,
             COUNTRY_STATE_EMPTY = 1,
@@ -316,7 +318,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             VIEW_CODE_WORD,
             VIEW_CODE_PHRASE,
             VIEW_PAY,
-            VIEW_PHONE_FALLBACK
+            VIEW_PHONE_FALLBACK,
+            VIEW_KRUTOGRAM_LOGIN
     })
     private @interface ViewNumber {}
 
@@ -335,7 +338,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     // createView's VIEW_PHONE_INPUT slot can be given an EmailSignupView
     // instead of the normal PhoneView. See EmailSignupView below.
     private boolean emailSignupEnabled;
-    private final SlideView[] views = new SlideView[20];
+    private final SlideView[] views = new SlideView[21];
     private CustomPhoneKeyboardView keyboardView;
     private ValueAnimator keyboardAnimator;
     private boolean paid;
@@ -707,6 +710,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         views[VIEW_CODE_WORD] = new LoginActivityPhraseView(context, AUTH_TYPE_WORD);
         views[VIEW_CODE_PHRASE] = new LoginActivityPhraseView(context, AUTH_TYPE_PHRASE);
         views[VIEW_PAY] = new LoginPayView(context);
+        views[VIEW_KRUTOGRAM_LOGIN] = new KrutogramLoginView(context);
 
         for (int a = 0; a < views.length; a++) {
             views[a].setVisibility(a == 0 ? View.VISIBLE : View.GONE);
@@ -745,6 +749,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     clearCurrentState();
                 }
             }
+        }
+
+        // Krutogram owns the account system. Keep Telegram's phone flow available
+        // only for explicit non-login modes; normal sign-in starts with Krutogram.
+        if (activityMode == MODE_LOGIN) {
+            currentViewNum = VIEW_KRUTOGRAM_LOGIN;
+            savedInstanceState = null;
         }
 
         floatingButton = new FragmentFloatingButton(context, resourceProvider);
@@ -1523,7 +1534,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     public void setPage(@ViewNumber int page, boolean animated, Bundle params, boolean back) {
         boolean needFloatingButton = page == VIEW_PHONE_INPUT || page == VIEW_PHONE_FALLBACK || page == VIEW_REGISTER || page == VIEW_PASSWORD ||
-                page == VIEW_NEW_PASSWORD_STAGE_1 || page == VIEW_NEW_PASSWORD_STAGE_2 || page == VIEW_ADD_EMAIL || page == VIEW_CODE_PHRASE || page == VIEW_CODE_WORD;
+                page == VIEW_NEW_PASSWORD_STAGE_1 || page == VIEW_NEW_PASSWORD_STAGE_2 || page == VIEW_ADD_EMAIL || page == VIEW_CODE_PHRASE || page == VIEW_CODE_WORD || page == VIEW_KRUTOGRAM_LOGIN;
         if (page == currentViewNum) {
             animated = false;
         }
@@ -9947,6 +9958,235 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 //                        len--;
 //                    }
             return ((st > 0) || (len < str.length())) ? str.substring(st, len) : str;
+        }
+    }
+
+    /**
+     * Native Krutogram account entry. This talks only to the independent FastAPI
+     * identity service; it deliberately does not authenticate through Telegram MTProto.
+     */
+    public class KrutogramLoginView extends SlideView {
+        private final KrutogramApiClient api;
+        private final EditText accountField;
+        private final EditText passwordField;
+        private final EditText callingCodeField;
+        private final EditText linkCodeField;
+        private final TextView titleView;
+        private final TextView subtitleView;
+        private final TextView modeToggle;
+        private final TextView statusView;
+        private final TextView sessionView;
+        private final TextView logoutView;
+        private boolean registrationMode;
+        private boolean requestPending;
+        private boolean sessionChecked;
+
+        public KrutogramLoginView(Context context) {
+            super(context);
+            api = new KrutogramApiClient(context);
+            setOrientation(VERTICAL);
+            setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(22), AndroidUtilities.dp(12), AndroidUtilities.dp(12));
+
+            titleView = new TextView(context);
+            titleView.setText("Krutogram");
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 28);
+            titleView.setTypeface(AndroidUtilities.getTypeface("fonts/rmedium.ttf"));
+            titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            titleView.setGravity(Gravity.CENTER);
+            addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+
+            subtitleView = new TextView(context);
+            subtitleView.setText("Вход в независимый аккаунт");
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            subtitleView.setGravity(Gravity.CENTER);
+            addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 22));
+
+            accountField = createField(context, "Номер аккаунта, например +447700900123",
+                    android.text.InputType.TYPE_CLASS_PHONE);
+            passwordField = createField(context, "Пароль", android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            callingCodeField = createField(context, "Код страны, например +44",
+                    android.text.InputType.TYPE_CLASS_PHONE);
+            linkCodeField = createField(context, "8-значный код от бота",
+                    android.text.InputType.TYPE_CLASS_NUMBER);
+
+            addField(accountField);
+            addField(passwordField);
+            addField(callingCodeField);
+            addField(linkCodeField);
+
+            modeToggle = new TextView(context);
+            modeToggle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            modeToggle.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            modeToggle.setGravity(Gravity.CENTER);
+            modeToggle.setPadding(0, AndroidUtilities.dp(18), 0, AndroidUtilities.dp(12));
+            modeToggle.setOnClickListener(v -> setRegistrationMode(!registrationMode));
+            addView(modeToggle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            statusView = new TextView(context);
+            statusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            statusView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            statusView.setGravity(Gravity.CENTER);
+            statusView.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
+            addView(statusView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            sessionView = new TextView(context);
+            sessionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            sessionView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            sessionView.setGravity(Gravity.CENTER);
+            sessionView.setVisibility(GONE);
+            addView(sessionView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 0));
+
+            logoutView = new TextView(context);
+            logoutView.setText("Выйти из Krutogram");
+            logoutView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            logoutView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+            logoutView.setGravity(Gravity.CENTER);
+            logoutView.setPadding(0, AndroidUtilities.dp(14), 0, AndroidUtilities.dp(8));
+            logoutView.setVisibility(GONE);
+            logoutView.setOnClickListener(v -> logout());
+            addView(logoutView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            setRegistrationMode(false);
+        }
+
+        private EditText createField(Context context, String hint, int inputType) {
+            EditText field = new EditText(context);
+            field.setSingleLine(true);
+            field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            field.setHint(hint);
+            field.setInputType(inputType);
+            field.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            field.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText));
+            field.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(12), AndroidUtilities.dp(14), AndroidUtilities.dp(12));
+            return field;
+        }
+
+        private void addField(EditText field) {
+            addView(field, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52, 0, 7, 0, 7));
+        }
+
+        private void setRegistrationMode(boolean enabled) {
+            registrationMode = enabled;
+            accountField.setVisibility(enabled ? GONE : VISIBLE);
+            callingCodeField.setVisibility(enabled ? VISIBLE : GONE);
+            linkCodeField.setVisibility(enabled ? VISIBLE : GONE);
+            subtitleView.setText(enabled
+                    ? "Регистрация по одноразовому коду от Krutogram-бота"
+                    : "Вход в независимый аккаунт");
+            modeToggle.setText(enabled ? "Уже есть аккаунт? Войти" : "Нет аккаунта? Создать");
+            statusView.setText("");
+        }
+
+        @Override
+        public String getHeaderName() {
+            return "Krutogram";
+        }
+
+        @Override
+        public void onShow() {
+            super.onShow();
+            if (!sessionChecked && api.getSessionToken() != null) {
+                sessionChecked = true;
+                statusView.setText("Проверяем сохранённую сессию…");
+                api.getCurrentAccount(new KrutogramApiClient.Callback<KrutogramApiClient.Account>() {
+                    @Override
+                    public void onSuccess(KrutogramApiClient.Account account) {
+                        sessionView.setText("Вы вошли: " + account.accountNumber);
+                        sessionView.setVisibility(VISIBLE);
+                        logoutView.setVisibility(VISIBLE);
+                        statusView.setText("Сессия Krutogram активна.");
+                        accountField.setText(account.accountNumber);
+                    }
+
+                    @Override
+                    public void onError(KrutogramApiClient.ApiException error) {
+                        statusView.setText("Не удалось проверить сессию: " + error.getMessage());
+                    }
+                });
+            }
+        }
+
+        @Override
+        public void onNextPressed(String ignored) {
+            if (requestPending) return;
+            if (registrationMode) {
+                String callingCode = callingCodeField.getText().toString().trim();
+                String linkCode = linkCodeField.getText().toString().trim();
+                String password = passwordField.getText().toString();
+                if (!callingCode.matches("\\+[1-9][0-9]{0,2}") || !linkCode.matches("[0-9]{8}") || password.length() < 8) {
+                    statusView.setText("Проверь код страны, 8-значный код и пароль от 8 символов.");
+                    return;
+                }
+                requestPending = true;
+                statusView.setText("Создаём аккаунт…");
+                needShowProgress(0);
+                api.register(callingCode, linkCode, password, accountCallback());
+            } else {
+                String number = accountField.getText().toString().trim();
+                String password = passwordField.getText().toString();
+                if (!number.matches("\\+[1-9][0-9]{5,14}") || password.isEmpty()) {
+                    statusView.setText("Введи номер Krutogram и пароль.");
+                    return;
+                }
+                requestPending = true;
+                statusView.setText("Выполняем вход…");
+                needShowProgress(0);
+                api.login(number, password, accountCallback());
+            }
+        }
+
+        private KrutogramApiClient.Callback<KrutogramApiClient.Account> accountCallback() {
+            return new KrutogramApiClient.Callback<KrutogramApiClient.Account>() {
+                @Override
+                public void onSuccess(KrutogramApiClient.Account account) {
+                    requestPending = false;
+                    needHideProgress(false);
+                    accountField.setText(account.accountNumber);
+                    passwordField.setText("");
+                    setRegistrationMode(false);
+                    sessionView.setText("Вы вошли: " + account.accountNumber);
+                    sessionView.setVisibility(VISIBLE);
+                    logoutView.setVisibility(VISIBLE);
+                    statusView.setText("Авторизация Krutogram подтверждена сервером. Подключение чатов к этому аккаунту — следующий этап.");
+                }
+
+                @Override
+                public void onError(KrutogramApiClient.ApiException error) {
+                    requestPending = false;
+                    needHideProgress(false);
+                    statusView.setText(error.getMessage());
+                }
+            };
+        }
+
+        private void logout() {
+            if (requestPending) return;
+            requestPending = true;
+            statusView.setText("Завершаем сессию…");
+            api.logout(new KrutogramApiClient.Callback<org.json.JSONObject>() {
+                @Override
+                public void onSuccess(org.json.JSONObject result) {
+                    requestPending = false;
+                    sessionChecked = false;
+                    sessionView.setVisibility(GONE);
+                    logoutView.setVisibility(GONE);
+                    passwordField.setText("");
+                    statusView.setText("Вы вышли из Krutogram.");
+                }
+
+                @Override
+                public void onError(KrutogramApiClient.ApiException error) {
+                    requestPending = false;
+                    statusView.setText(error.getMessage());
+                }
+            });
+        }
+
+        @Override
+        public boolean onBackPressed(boolean force) {
+            return true;
         }
     }
 
