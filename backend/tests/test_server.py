@@ -430,6 +430,17 @@ def test_stars_wallet_gifts_chat_messages_and_collectible_transfer(tmp_path, mon
             assert wallet.json()["currency"] == "STARS"
             assert wallet.json()["balance"] == 500
 
+            assert wallet.json()["balances"] == {"STARS": 500, "GRAM": 1000}
+            gram_transfer = await client.post("/wallet/transfer", headers=ah, json={
+                "recipient_account_number": bob["account"]["account_number"],
+                "currency": "GRAM",
+                "amount": 125,
+            })
+            assert gram_transfer.status_code == 200
+            assert gram_transfer.json()["balances"] == {"STARS": 500, "GRAM": 875}
+            bob_wallet = await client.get("/wallet", headers=bh)
+            assert bob_wallet.json()["balances"] == {"STARS": 500, "GRAM": 1125}
+
             catalogue = await client.get("/gifts/catalog")
             assert catalogue.status_code == 200
             paper = next(item for item in catalogue.json()["gifts"]
