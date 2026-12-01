@@ -35,7 +35,6 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
-import okio.ByteString;
 
 /**
  * Small native HTTP client for the Krutogram FastAPI auth API.
@@ -66,7 +65,7 @@ public final class KrutogramApiClient {
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final OkHttpClient SOCKET_CLIENT = new OkHttpClient.Builder().build();
+    private static final OkHttpClient SOCKET_CLIENT = new OkHttpClient.Builder().pingInterval(25, java.util.concurrent.TimeUnit.SECONDS).build();
     private final Map<String, WebSocket> chatSockets = new ConcurrentHashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -176,6 +175,7 @@ public final class KrutogramApiClient {
 
     /** Clears the local token. Server-side revocation must also be implemented. */
     public void clearLocalSession() {
+        disconnectAllChatSockets();
         inMemorySessionToken = null;
         preferences.edit().remove(KEY_SESSION_TOKEN_CIPHERTEXT)
                 .remove(KEY_SESSION_TOKEN_IV)
