@@ -1625,6 +1625,9 @@ async def send_gift(
 async def get_gifts(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
     user_id = int(session["user_id"])
     async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("SELECT account_number FROM users WHERE user_id=?", (user_id,))
+        account_row = await cur.fetchone()
+        current_account_number = str(account_row[0]) if account_row else ""
         cur = await con.execute("""
             SELECT g.id, g.gift_type, g.stars_price, g.message, g.created_at,
                    s.account_number, r.account_number
@@ -1639,17 +1642,9 @@ async def get_gifts(session: dict[str, Any] = Depends(_current_session)) -> dict
         {"id": row[0], "gift": GIFT_CATALOGUE.get(row[1], {"id": row[1]}),
          "stars_price": int(row[2]), "message": row[3],
          "created_at": _iso_now(row[4]), "sender_account_number": row[5],
-         "recipient_account_number": row[6], "received": row[6] == (
-             await _account_payload_for_id(user_id) if False else row[6])}
+         "recipient_account_number": row[6], "received": row[6] == current_account_number}
         for row in rows
     ]}
-
-
-async def _account_payload_for_id(user_id: int) -> str:
-    async with aiosqlite.connect(DB_PATH) as con:
-        cur = await con.execute("SELECT account_number FROM users WHERE user_id=?", (user_id,))
-        row = await cur.fetchone()
-    return str(row[0]) if row else ""
 
 
 @app.get("/nfts")
