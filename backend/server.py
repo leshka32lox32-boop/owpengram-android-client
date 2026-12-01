@@ -451,7 +451,16 @@ async def countries() -> dict[str, Any]:
 
 
 @app.post("/auth/register")
-async def register(data: RegisterRequest) -> dict[str, Any]:
+async def register(data: RegisterRequest, request: Request) -> dict[str, Any]:
+    client_ip = request.client.host if request.client is not None else "unknown"
+    attempt_key = _auth_attempt_key("register", client_ip)
+    # Commit the attempt counter independently so invalid/expired codes cannot
+    # roll back the throttle when the registration transaction is rejected.
+    async with aiosqlite.connect(DB_PATH) as rate_con:
+        await rate_con.execute("BEGIN IMMEDIATE")
+        await _consume_auth_attempt(rate_con, attempt_key)
+        await rate_con.commit()
+
     calling_code = _validate_calling_code(data.country_calling_code)
     code = data.code.strip()
     if not code.isdigit() or len(code) != 8:
@@ -509,6 +518,7 @@ async def register(data: RegisterRequest) -> dict[str, Any]:
             WHERE user_id=?
         """, (account_number, calling_code, password_hash, user_id))
         await con.execute("UPDATE app_link_codes SET used=1 WHERE code=?", (code,))
+        await _clear_auth_attempt(con, attempt_key)
         token, session_id, expires_at = await _create_session_async(
             con, user_id, data.device_label
         )
