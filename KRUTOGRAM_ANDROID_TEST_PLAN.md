@@ -19,6 +19,16 @@ rejection of unsupported URL components/schemes, legacy plaintext-token cleanup,
 and local-session material cleanup. These tests have been added but have not
 yet been executed on an Android device or CI runner.
 
+## Build configuration notes
+
+The instrumentation module targets Android API 26 or newer and uses the
+AndroidX instrumentation runner. Its debug build type currently points at the
+repository's custom release keystore configuration rather than the standard
+Android debug signing configuration. Do not treat a successful source review
+as a successful build; verify signing inputs and rotate exposed release
+credentials before producing or distributing APKs. No CI workflow has been
+verified for this branch.
+
 ## Required test cases
 
 ### URL and transport
