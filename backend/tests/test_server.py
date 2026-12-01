@@ -110,3 +110,91 @@ def test_registration_login_sessions_and_logout(tmp_path, monkeypatch):
             assert rejected_after_logout.status_code == 401
 
     run(scenario())
+
+
+def test_message_edit_delete_forward_and_reactions(tmp_path, monkeypatch):
+    async def scenario():
+        db_path = tmp_path / "krutogram-message-actions.db"
+        monkeypatch.setattr(api, "DB_PATH", db_path)
+        await api._ensure_schema()
+        async with aiosqlite.connect(db_path) as con:
+            await con.executemany(
+                "INSERT INTO users(user_id, username, display_name) VALUES (?, ?, ?)",
+                [(201, "alice_actions", "Alice"), (202, "bob_actions", "Bob"),
+                 (203, "carol_actions", "Carol")],
+            )
+            await con.executemany(
+                "INSERT INTO app_link_codes(code, user_id, expires_at, used) VALUES (?, ?, ?, 0)",
+                [("20102010", 201, 4_000_000_000), ("20202020", 202, 4_000_000_000),
+                 ("20302030", 203, 4_000_000_000)],
+            )
+            await con.commit()
+
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async def register(code, prefix):
+                response = await client.post("/auth/register", json={
+                    "country_calling_code": prefix, "code": code,
+                    "password": "secure-test-password",
+                })
+                assert response.status_code == 200
+                return response.json()
+
+            alice = await register("20102010", "+44")
+            bob = await register("20202020", "+1")
+            carol = await register("20302030", "+81")
+            ah = {"Authorization": f"Bearer {alice['access_token']}"}
+            bh = {"Authorization": f"Bearer {bob['access_token']}"}
+            ch = {"Authorization": f"Bearer {carol['access_token']}"}
+
+            async def open_chat(headers, peer_number):
+                response = await client.post("/chats", headers=headers,
+                                             json={"peer_account_number": peer_number})
+                assert response.status_code == 200
+                return response.json()["chat"]["id"]
+
+            first_chat = await open_chat(ah, bob["account"]["account_number"])
+            second_chat = await open_chat(ah, carol["account"]["account_number"])
+            sent = await client.post(f"/chats/{first_chat}/messages", headers=ah,
+                                     json={"body": "original"})
+            assert sent.status_code == 200
+            message_id = sent.json()["message"]["id"]
+
+            edited = await client.patch(f"/chats/{first_chat}/messages/{message_id}",
+                                        headers=ah, json={"body": "updated"})
+            assert edited.status_code == 200
+            forbidden_edit = await client.patch(
+                f"/chats/{first_chat}/messages/{message_id}",
+                headers=bh, json={"body": "not yours"},
+            )
+            assert forbidden_edit.status_code == 404
+
+            reacted = await client.post(
+                f"/chats/{first_chat}/messages/{message_id}/reactions",
+                headers=bh, json={"reaction": "👍"},
+            )
+            assert reacted.status_code == 200
+            counts = await client.get(
+                f"/chats/{first_chat}/messages/{message_id}/reactions", headers=ah,
+            )
+            assert counts.json()["reactions"] == [{"reaction": "👍", "count": 1}]
+
+            forwarded = await client.post(
+                f"/chats/{first_chat}/messages/{message_id}/forward",
+                headers=ah, json={"target_chat_id": second_chat},
+            )
+            assert forwarded.status_code == 200
+            target_history = await client.get(
+                f"/chats/{second_chat}/messages", headers=ch,
+            )
+            assert target_history.status_code == 200
+            assert target_history.json()["messages"][0]["forwarded"] is True
+
+            deleted = await client.delete(
+                f"/chats/{first_chat}/messages/{message_id}", headers=ah,
+            )
+            assert deleted.status_code == 200
+            history = await client.get(f"/chats/{first_chat}/messages", headers=ah)
+            assert history.json()["messages"] == []
+
+    run(scenario())
