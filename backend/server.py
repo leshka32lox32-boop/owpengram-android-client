@@ -13,7 +13,8 @@ from typing import Any
 import aiosqlite
 import phonenumbers
 import pycountry
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -207,10 +208,23 @@ async def _ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_messages_chat_time
             ON messages(chat_id, created_at DESC)
         """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS attachments (
+                id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, uploader_id INTEGER NOT NULL,
+                original_name TEXT NOT NULL, media_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+                sha256 TEXT NOT NULL, storage_name TEXT NOT NULL, created_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attachments_chat_time
+            ON attachments(chat_id, created_at DESC)
+        """)
         cur = await con.execute("PRAGMA table_info(messages)")
         message_columns = {row[1] for row in await cur.fetchall()}
         if "forwarded_from_id" not in message_columns:
             await con.execute("ALTER TABLE messages ADD COLUMN forwarded_from_id TEXT")
+        if "attachment_id" not in message_columns:
+            await con.execute("ALTER TABLE messages ADD COLUMN attachment_id TEXT")
         await con.execute("""
             CREATE TABLE IF NOT EXISTS message_reactions (
                 message_id TEXT NOT NULL,
@@ -689,6 +703,141 @@ async def create_private_chat(
     return {"success": True, "chat": {"id": chat_id, "type": "private"}}
 
 
+
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+ATTACHMENT_TYPES = {
+    ".jpg": ("image/jpeg", "jpeg"), ".jpeg": ("image/jpeg", "jpeg"),
+    ".png": ("image/png", "png"), ".webp": ("image/webp", "webp"),
+    ".gif": ("image/gif", "gif"), ".pdf": ("application/pdf", "pdf"),
+    ".txt": ("text/plain", "text"), ".csv": ("text/csv", "text"),
+}
+
+
+def _attachment_storage_dir() -> Path:
+    return Path(os.environ.get("KRUTOGRAM_MEDIA_DIR", str(DB_PATH.parent / "media")))
+
+
+def _validate_attachment(data: bytes, filename: str) -> tuple[str, str]:
+    if not data:
+        raise HTTPException(status_code=422, detail="Файл пустой.")
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Максимальный размер файла — 20 МБ.")
+    clean_name = Path(filename.replace("\\", "/")).name.strip()
+    suffix = Path(clean_name).suffix.lower()
+    definition = ATTACHMENT_TYPES.get(suffix)
+    if not clean_name or len(clean_name) > 180 or definition is None:
+        raise HTTPException(status_code=415, detail="Поддерживаются JPG, PNG, WebP, GIF, PDF, TXT и CSV.")
+    media_type, kind = definition
+    valid = False
+    if kind == "jpeg":
+        valid = data.startswith(b"\xff\xd8\xff")
+    elif kind == "png":
+        valid = data.startswith(b"\x89PNG\r\n\x1a\n")
+    elif kind == "webp":
+        valid = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    elif kind == "gif":
+        valid = data.startswith((b"GIF87a", b"GIF89a"))
+    elif kind == "pdf":
+        valid = data.startswith(b"%PDF-")
+    elif kind == "text":
+        try:
+            data.decode("utf-8")
+            valid = b"\x00" not in data
+        except UnicodeDecodeError:
+            valid = False
+    if not valid:
+        raise HTTPException(status_code=415, detail="Содержимое файла не соответствует его расширению.")
+    safe_name = "".join(ch for ch in clean_name if ch >= " " and ch not in '\\/:*?"<>|')[:180]
+    if not safe_name:
+        raise HTTPException(status_code=422, detail="Некорректное имя файла.")
+    return safe_name, media_type
+
+
+@app.post("/chats/{chat_id}/attachments")
+async def upload_chat_attachment(
+    chat_id: str,
+    file: UploadFile = File(...),
+    caption: str = Form(default="", max_length=4096),
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, user_id)
+    raw = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    original_name, media_type = _validate_attachment(raw, file.filename or "file")
+    attachment_id = uuid.uuid4().hex
+    message_id = uuid.uuid4().hex
+    storage_name = f"{attachment_id}{Path(original_name).suffix.lower()}"
+    storage_dir = _attachment_storage_dir()
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    storage_path = storage_dir / storage_name
+    storage_path.write_bytes(raw)
+    now = int(time.time())
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        async with aiosqlite.connect(DB_PATH) as con:
+            await _require_chat_member(con, chat_id, user_id)
+            await con.execute("""
+                INSERT INTO attachments(id, chat_id, uploader_id, original_name, media_type,
+                                        size_bytes, sha256, storage_name, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (attachment_id, chat_id, user_id, original_name, media_type,
+                  len(raw), digest, storage_name, now))
+            await con.execute("""
+                INSERT INTO messages(id, chat_id, sender_id, body, created_at, attachment_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (message_id, chat_id, user_id, caption.strip(), now, attachment_id))
+            cur = await con.execute(
+                "SELECT user_id FROM chat_members WHERE chat_id=? AND user_id<>?",
+                (chat_id, user_id),
+            )
+            recipients = [int(row[0]) for row in await cur.fetchall()]
+            await con.executemany(
+                "INSERT INTO message_receipts(message_id, user_id) VALUES (?, ?)",
+                [(message_id, recipient_id) for recipient_id in recipients],
+            )
+            await con.commit()
+    except Exception:
+        storage_path.unlink(missing_ok=True)
+        raise
+    attachment = {
+        "id": attachment_id, "name": original_name, "media_type": media_type,
+        "size_bytes": len(raw), "sha256": digest,
+        "download_path": f"/chats/{chat_id}/attachments/{attachment_id}",
+    }
+    message = {
+        "id": message_id, "chat_id": chat_id, "sender_id": user_id,
+        "body": caption.strip(), "created_at": _iso_now(now),
+        "status": "sent", "attachment": attachment,
+    }
+    await chat_socket_hub.publish(chat_id, {"type": "message.new", "message": message})
+    return {"success": True, "message": message, "attachment": attachment}
+
+
+@app.get("/chats/{chat_id}/attachments/{attachment_id}")
+async def download_chat_attachment(
+    chat_id: str,
+    attachment_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> FileResponse:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            SELECT original_name, media_type, storage_name
+            FROM attachments WHERE id=? AND chat_id=?
+        """, (attachment_id, chat_id))
+        row = await cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Вложение не найдено.")
+    storage_path = _attachment_storage_dir() / row[2]
+    if not storage_path.is_file():
+        raise HTTPException(status_code=404, detail="Файл больше недоступен на сервере.")
+    return FileResponse(
+        storage_path, media_type=row[1], filename=row[0],
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
 @app.get("/chats")
 async def list_chats(
     session: dict[str, Any] = Depends(_current_session),
@@ -727,15 +876,21 @@ async def get_messages(
         await _require_chat_member(con, chat_id, int(session["user_id"]))
         if before is None:
             cur = await con.execute("""
-                SELECT id, sender_id, body, created_at, edited_at, forwarded_from_id
-                FROM messages WHERE chat_id=? AND deleted_at IS NULL
-                ORDER BY created_at DESC LIMIT ?
+                SELECT m.id, m.sender_id, m.body, m.created_at, m.edited_at,
+                       m.forwarded_from_id, a.id, a.original_name, a.media_type,
+                       a.size_bytes, a.sha256
+                FROM messages m LEFT JOIN attachments a ON a.id=m.attachment_id
+                WHERE m.chat_id=? AND m.deleted_at IS NULL
+                ORDER BY m.created_at DESC LIMIT ?
             """, (chat_id, limit))
         else:
             cur = await con.execute("""
-                SELECT id, sender_id, body, created_at, edited_at
-                FROM messages WHERE chat_id=? AND deleted_at IS NULL AND created_at<?
-                ORDER BY created_at DESC LIMIT ?
+                SELECT m.id, m.sender_id, m.body, m.created_at, m.edited_at,
+                       m.forwarded_from_id, a.id, a.original_name, a.media_type,
+                       a.size_bytes, a.sha256
+                FROM messages m LEFT JOIN attachments a ON a.id=m.attachment_id
+                WHERE m.chat_id=? AND m.deleted_at IS NULL AND m.created_at<?
+                ORDER BY m.created_at DESC LIMIT ?
             """, (chat_id, before, limit))
         rows = await cur.fetchall()
     rows.reverse()
@@ -745,6 +900,11 @@ async def get_messages(
         "edited_at": _iso_now(row[4]) if row[4] else None,
         "forwarded": row[5] is not None,
         "forwarded_from_id": row[5],
+        "attachment": ({
+            "id": row[6], "name": row[7], "media_type": row[8],
+            "size_bytes": row[9], "sha256": row[10],
+            "download_path": f"/chats/{chat_id}/attachments/{row[6]}",
+        } if row[6] else None),
     } for row in rows]}
 
 
