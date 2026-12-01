@@ -100,3 +100,8 @@ The current backend does **not** issue sessions yet. The Android API client now 
 Authenticated non-public API requests from the Android client automatically send `Authorization: Bearer <token>` when one has been issued. `/health`, `/auth/login` and `/auth/register` are deliberately excluded. `clearLocalSession()` clears the token on this device only; it does not revoke the server-side session. A server logout/revoke endpoint is still required.
 
 The client-side token handling is preparatory. Until the backend implements and tests token issuance and authenticated endpoints, `Account.hasSession` will be false and authenticated messaging is not available.
+
+
+## Android session token storage hardening
+
+On Android API 23 and newer, the client encrypts opaque session tokens with AES-GCM using a non-exportable key held by Android Keystore. SharedPreferences stores only the ciphertext and IV. If encryption or decryption fails, the client will not send the unreadable persisted token. On API 21-22, a token is held in process memory only and is not persisted. The client also removes the legacy plaintext token preference during startup. This protects local-at-rest storage; it does not replace HTTPS, server-side token hashing, expiry, rotation or revocation.
