@@ -157,8 +157,40 @@ async def _ensure_schema() -> None:
             ON app_sessions(user_id, expires_at)
         """)
         await con.execute("""
-            CREATE INDEX IF NOT EXISTS idx_app_sessions_token
-            ON app_sessions(token_hash)
+            CREATE TABLE IF NOT EXISTS chats (
+                id TEXT PRIMARY KEY,
+                chat_type TEXT NOT NULL DEFAULT 'private',
+                title TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS chat_members (
+                chat_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                joined_at INTEGER NOT NULL,
+                last_read_at INTEGER,
+                PRIMARY KEY(chat_id, user_id)
+            )
+        """)
+        await con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_members_user
+            ON chat_members(user_id, joined_at)
+        """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY,
+                chat_id TEXT NOT NULL,
+                sender_id INTEGER NOT NULL,
+                body TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                edited_at INTEGER,
+                deleted_at INTEGER
+            )
+        """)
+        await con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_messages_chat_time
+            ON messages(chat_id, created_at DESC)
         """)
         await con.commit()
 
@@ -392,4 +424,158 @@ async def revoke_session(
         await con.commit()
         if cur.rowcount != 1:
             raise HTTPException(status_code=404, detail="Активная сессия не найдена.")
+    return {"success": True}
+
+
+class CreatePrivateChatRequest(BaseModel):
+    peer_account_number: str = Field(min_length=12, max_length=14)
+
+
+class SendMessageRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=4096)
+
+
+async def _require_chat_member(con: aiosqlite.Connection, chat_id: str, user_id: int) -> None:
+    cur = await con.execute(
+        "SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    )
+    if await cur.fetchone() is None:
+        raise HTTPException(status_code=404, detail="Чат не найден.")
+
+
+@app.post("/chats")
+async def create_private_chat(
+    data: CreatePrivateChatRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    peer_number = data.peer_account_number.strip()
+    if not peer_number.startswith("+") or not peer_number[1:].isdigit() or not 11 <= len(peer_number[1:]) <= 13:
+        raise HTTPException(status_code=422, detail="Некорректный номер аккаунта.")
+    me_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("SELECT user_id FROM users WHERE account_number=?", (peer_number,))
+        peer = await cur.fetchone()
+        if peer is None:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден.")
+        peer_id = int(peer[0])
+        if peer_id == me_id:
+            raise HTTPException(status_code=400, detail="Нельзя создать личный чат с самим собой.")
+        cur = await con.execute("""
+            SELECT c.id FROM chats c
+            JOIN chat_members a ON a.chat_id=c.id AND a.user_id=?
+            JOIN chat_members b ON b.chat_id=c.id AND b.user_id=?
+            WHERE c.chat_type='private' LIMIT 1
+        """, (me_id, peer_id))
+        existing = await cur.fetchone()
+        if existing:
+            chat_id = existing[0]
+        else:
+            chat_id = uuid.uuid4().hex
+            now = int(time.time())
+            await con.execute(
+                "INSERT INTO chats(id, chat_type, title, created_at) VALUES (?, 'private', '', ?)",
+                (chat_id, now),
+            )
+            await con.executemany(
+                "INSERT INTO chat_members(chat_id, user_id, joined_at) VALUES (?, ?, ?)",
+                [(chat_id, me_id, now), (chat_id, peer_id, now)],
+            )
+            await con.commit()
+    return {"success": True, "chat": {"id": chat_id, "type": "private"}}
+
+
+@app.get("/chats")
+async def list_chats(
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT c.id, c.chat_type, c.title, c.created_at,
+                   (SELECT m.body FROM messages m WHERE m.chat_id=c.id AND m.deleted_at IS NULL
+                    ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+                   (SELECT m.created_at FROM messages m WHERE m.chat_id=c.id AND m.deleted_at IS NULL
+                    ORDER BY m.created_at DESC LIMIT 1) AS last_message_at
+            FROM chats c JOIN chat_members cm ON cm.chat_id=c.id
+            WHERE cm.user_id=?
+            ORDER BY COALESCE(last_message_at, c.created_at) DESC
+        """, (user_id,))
+        rows = await cur.fetchall()
+    return {"success": True, "chats": [{
+        "id": row[0], "type": row[1], "title": row[2],
+        "created_at": _iso_now(row[3]), "last_message": row[4] or "",
+        "last_message_at": _iso_now(row[5]) if row[5] else None,
+    } for row in rows]}
+
+
+@app.get("/chats/{chat_id}/messages")
+async def get_messages(
+    chat_id: str,
+    before: int | None = None,
+    limit: int = 50,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    if len(chat_id) > 64:
+        raise HTTPException(status_code=404, detail="Чат не найден.")
+    limit = max(1, min(limit, 100))
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        if before is None:
+            cur = await con.execute("""
+                SELECT id, sender_id, body, created_at, edited_at
+                FROM messages WHERE chat_id=? AND deleted_at IS NULL
+                ORDER BY created_at DESC LIMIT ?
+            """, (chat_id, limit))
+        else:
+            cur = await con.execute("""
+                SELECT id, sender_id, body, created_at, edited_at
+                FROM messages WHERE chat_id=? AND deleted_at IS NULL AND created_at<?
+                ORDER BY created_at DESC LIMIT ?
+            """, (chat_id, before, limit))
+        rows = await cur.fetchall()
+    rows.reverse()
+    return {"success": True, "messages": [{
+        "id": row[0], "sender_id": row[1], "body": row[2],
+        "created_at": _iso_now(row[3]),
+        "edited_at": _iso_now(row[4]) if row[4] else None,
+    } for row in rows]}
+
+
+@app.post("/chats/{chat_id}/messages")
+async def send_message(
+    chat_id: str,
+    data: SendMessageRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    body = data.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="Сообщение не может быть пустым.")
+    message_id = uuid.uuid4().hex
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        await con.execute("""
+            INSERT INTO messages(id, chat_id, sender_id, body, created_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (message_id, chat_id, int(session["user_id"]), body, now))
+        await con.commit()
+    return {"success": True, "message": {
+        "id": message_id, "chat_id": chat_id, "sender_id": int(session["user_id"]),
+        "body": body, "created_at": _iso_now(now), "status": "sent",
+    }}
+
+
+@app.post("/chats/{chat_id}/read")
+async def mark_chat_read(
+    chat_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        await con.execute("""
+            UPDATE chat_members SET last_read_at=? WHERE chat_id=? AND user_id=?
+        """, (now, chat_id, int(session["user_id"])))
+        await con.commit()
     return {"success": True}
