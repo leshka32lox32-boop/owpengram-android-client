@@ -56,6 +56,18 @@ class KrutogramApiClientTest {
     }
 
     @Test
+    fun rejectedServerAddressDoesNotReplaceLastValidAddress() {
+        client.setBaseUrl("https://api.example.com")
+
+        val error = runCatching {
+            client.setBaseUrl("http://api.example.com")
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertEquals("https://api.example.com", client.getBaseUrl())
+    }
+
+    @Test
     fun rejectsUnsupportedSchemesAndUrlComponents() {
         val invalidUrls = listOf(
             "ftp://api.example.com",
