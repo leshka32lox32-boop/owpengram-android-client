@@ -328,3 +328,6 @@ Server event types:
 - `chat.read`: a member updated their read timestamp; includes `user_id` and `read_at`.
 
 This first implementation uses an in-process connection hub. It supports a single backend process; multiple workers/instances need a shared pub/sub broker. There is no durable event queue: clients must reload message history after reconnecting. Since the session token is supplied in the query string for compatibility with basic WebSocket clients, use TLS in production and ensure reverse-proxy access logs redact query strings. The Android client UI has not yet been wired to this socket.
+
+
+Android client note: `KrutogramApiClient.connectChatSocket(chatId, listener)` opens a chat event stream, `disconnectChatSocket(chatId)` closes one stream, and `disconnectAllChatSockets()` closes all streams. The client uses OkHttp WebSocket with periodic ping frames. It delivers parsed JSON events to the listener on the main thread. It does not yet update Telegram's inherited message list automatically; the UI must consume these event types and reload history after reconnect.
