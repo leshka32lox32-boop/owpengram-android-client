@@ -160,6 +160,7 @@ public final class KrutogramApiClient {
     }
 
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
+        if (callback == null) return;
         execute("POST", path, body, new Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
