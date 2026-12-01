@@ -479,3 +479,97 @@ def test_stars_gram_gifts_and_nft_ownership(tmp_path, monkeypatch):
 
     run(scenario())
 
+
+
+def test_stars_wallet_gifts_chat_messages_and_collectible_transfer(tmp_path, monkeypatch):
+    async def scenario():
+        db_path = tmp_path / "krutogram-economy.db"
+        monkeypatch.setattr(api, "DB_PATH", db_path)
+        await api._ensure_schema()
+        async with aiosqlite.connect(db_path) as con:
+            await con.executemany(
+                "INSERT INTO users(user_id, username, display_name) VALUES (?, ?, ?)",
+                [(501, "economy_alice", "Alice"), (502, "economy_bob", "Bob")],
+            )
+            await con.executemany(
+                "INSERT INTO app_link_codes(code, user_id, expires_at, used) VALUES (?, ?, ?, 0)",
+                [("50105010", 501, 4_000_000_000), ("50205020", 502, 4_000_000_000)],
+            )
+            await con.commit()
+
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async def register(code):
+                response = await client.post("/auth/register", json={
+                    "country_calling_code": "+44", "code": code,
+                    "password": "secure-economy-password",
+                })
+                assert response.status_code == 200
+                return response.json()
+
+            alice, bob = await register("50105010"), await register("50205020")
+            ah = {"Authorization": f"Bearer {alice['access_token']}"}
+            bh = {"Authorization": f"Bearer {bob['access_token']}"}
+            chat_response = await client.post(
+                "/chats", headers=ah,
+                json={"peer_account_number": bob["account"]["account_number"]},
+            )
+            assert chat_response.status_code == 200
+            chat_id = chat_response.json()["chat"]["id"]
+
+            wallet = await client.get("/wallet", headers=ah)
+            assert wallet.status_code == 200
+            assert wallet.json()["currency"] == "STARS"
+            assert wallet.json()["balance"] == 500
+
+            catalogue = await client.get("/gifts/catalog")
+            assert catalogue.status_code == 200
+            paper = next(item for item in catalogue.json()["gifts"]
+                         if item["gift_id"] == "paper_crane")
+            assert paper["stars_price"] == 25 and paper["collectible"] is True
+
+            sent = await client.post(
+                f"/chats/{chat_id}/gifts", headers=ah,
+                json={"gift_id": "paper_crane", "message": "Для тебя"},
+            )
+            assert sent.status_code == 200
+            payload = sent.json()
+            assert payload["balance"] == 475
+            instance_id = payload["message"]["gift"]["instance_id"]
+
+            history = await client.get(f"/chats/{chat_id}/messages", headers=bh)
+            assert history.status_code == 200
+            gift_message = history.json()["messages"][-1]
+            assert gift_message["gift"]["instance_id"] == instance_id
+            assert gift_message["gift"]["name"] == "Бумажный журавлик"
+
+            inventory = await client.get("/collectibles", headers=bh)
+            assert inventory.status_code == 200
+            assert inventory.json()["collectibles"][0]["instance_id"] == instance_id
+
+            transferred = await client.post(
+                f"/collectibles/{instance_id}/transfer", headers=bh,
+                json={"recipient_account_number": alice["account"]["account_number"]},
+            )
+            assert transferred.status_code == 200
+            assert transferred.json()["to_user_id"] == 501
+
+            alice_inventory = await client.get("/collectibles", headers=ah)
+            bob_inventory = await client.get("/collectibles", headers=bh)
+            assert alice_inventory.json()["collectibles"][0]["instance_id"] == instance_id
+            assert bob_inventory.json()["collectibles"] == []
+
+            ledger = await client.get("/wallet", headers=ah)
+            assert ledger.json()["balance"] == 475
+            assert any(item["reason"] == "gift_sent" and item["delta"] == -25
+                       for item in ledger.json()["history"])
+
+            too_expensive = await client.post(
+                f"/chats/{chat_id}/gifts", headers=ah,
+                json={"gift_id": "golden_comet"},
+            )
+            assert too_expensive.status_code == 409
+            unchanged = await client.get("/wallet", headers=ah)
+            assert unchanged.json()["balance"] == 475
+
+    run(scenario())

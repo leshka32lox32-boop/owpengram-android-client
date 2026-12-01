@@ -89,6 +89,23 @@ Success response has the same account and session-token fields as registration.
 
 Default base URL is `http://127.0.0.1:8000`, suitable only when the API server is running on the same Android device. Configure a remote HTTPS URL through `setBaseUrl()` before using a hosted backend.
 
+## Stars, gifts and collectibles (implemented API)
+
+Stars are the only active virtual currency in this milestone. They are server-authoritative and have no cash value, purchase, redemption or withdrawal flow. New Krutogram accounts receive a one-time 500-Star welcome test grant. Every balance change is written to an append-only ledger.
+
+- `GET /wallet` — balance and the latest 50 ledger entries.
+- `GET /gifts/catalog` — active gift catalogue and Stars prices.
+- `GET /collectibles` — collectible gifts owned by the current account.
+- `POST /chats/{chat_id}/gifts` — spend Stars and deliver a gift as a chat message. For group chats, include `recipient_account_number`.
+- `POST /collectibles/{instance_id}/transfer` — transfer an owned collectible to another account.
+- `GET /collectibles/{instance_id}/history` — inspect recorded ownership transfers.
+
+Gift delivery, Stars deduction, ownership assignment, chat message creation and the ledger entry are committed in one database transaction. Chat history includes a structured `gift` object. Collectibles are server-owned database records; this is not a blockchain integration and does not claim on-chain NFT status.
+
+The Android API client exposes `getWallet()`, `getGiftCatalog()`, `getCollectibles()`, `sendGift()` and `transferCollectible()`. These methods are ready for a native wallet/gift screen. The REST endpoints can be exercised through FastAPI interactive docs at `/docs` after authenticating with a Bearer token.
+
+Gram remains disabled until its units, issuance, transferability and purpose are explicitly defined. There is no KR coin wallet and no casino/gambling feature.
+
 ## Remaining backend and integration work
 
 The identity/session backend is implemented in `backend/server.py`, but it still needs deployment and runtime verification in the user's Termux environment. Refresh-token rotation is not implemented. The chat, message, group, reaction and receipt APIs exist as backend endpoints, but the Android chat UI is not connected to them. Media transfer, push notifications and production hosting/HTTPS configuration remain future work.

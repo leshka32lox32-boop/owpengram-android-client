@@ -609,6 +609,91 @@ public final class KrutogramApiClient {
         execute("POST", "/nfts/" + nftId + "/transfer", body, callback);
     }
 
+
+    /** Loads the current Stars balance and the last 50 ledger entries. */
+    public void getWallet(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        execute("GET", "/wallet", null, callback);
+    }
+
+    /** Loads the server-authoritative gift catalogue. */
+    public void getGiftCatalog(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        execute("GET", "/gifts/catalog", null, callback);
+    }
+
+    /** Loads collectible gifts owned by the current account. */
+    public void getCollectibles(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        execute("GET", "/collectibles", null, callback);
+    }
+
+    /** Sends a Stars gift into a chat; the server charges the sender and assigns ownership. */
+    public void sendGift(String chatId, String giftId, String recipientAccountNumber,
+                         String message, Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        if (!isValidChatId(chatId) || isBlank(giftId) || !giftId.matches("[a-z0-9_-]{1,64}")) {
+            deliverError(callback, "Некорректный чат или идентификатор подарка.");
+            return;
+        }
+        String recipient = recipientAccountNumber == null ? "" : recipientAccountNumber.trim();
+        if (!recipient.isEmpty() && !recipient.matches("\\+[1-9][0-9]{10,12}")) {
+            deliverError(callback, "Некорректный номер получателя.");
+            return;
+        }
+        String safeMessage = message == null ? "" : message.trim();
+        if (safeMessage.length() > 500) {
+            deliverError(callback, "Подпись подарка не должна превышать 500 символов.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("gift_id", giftId);
+            if (!recipient.isEmpty()) body.put("recipient_account_number", recipient);
+            body.put("message", safeMessage);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить подарок.");
+            return;
+        }
+        execute("POST", "/chats/" + chatId + "/gifts", body, callback);
+    }
+
+    /** Transfers a collectible owned by the current account to another Krutogram user. */
+    public void transferCollectible(String instanceId, String recipientAccountNumber,
+                                    Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (isBlank(getSessionToken())) {
+            deliverError(callback, "Сначала войдите в Krutogram.");
+            return;
+        }
+        if (instanceId == null || !instanceId.matches("[A-Fa-f0-9]{32}")
+                || isBlank(recipientAccountNumber)
+                || !recipientAccountNumber.trim().matches("\\+[1-9][0-9]{10,12}")) {
+            deliverError(callback, "Проверьте предмет и номер получателя.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("recipient_account_number", recipientAccountNumber.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить передачу предмета.");
+            return;
+        }
+        execute("POST", "/collectibles/" + instanceId + "/transfer", body, callback);
+    }
+
     /** Uploads an image or document as a chat message with an optional caption. */
     public void uploadAttachment(String chatId, File file, String caption,
                                  Callback<JSONObject> callback) {

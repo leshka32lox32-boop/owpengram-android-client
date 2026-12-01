@@ -225,6 +225,73 @@ async def _ensure_schema() -> None:
             await con.execute("ALTER TABLE messages ADD COLUMN forwarded_from_id TEXT")
         if "attachment_id" not in message_columns:
             await con.execute("ALTER TABLE messages ADD COLUMN attachment_id TEXT")
+
+        if "gift_instance_id" not in message_columns:
+            await con.execute("ALTER TABLE messages ADD COLUMN gift_instance_id TEXT")
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS star_wallets (
+                user_id INTEGER PRIMARY KEY,
+                balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0),
+                updated_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS star_ledger (
+                entry_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                delta INTEGER NOT NULL, reason TEXT NOT NULL,
+                reference_id TEXT, created_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("CREATE INDEX IF NOT EXISTS idx_star_ledger_user_time ON star_ledger(user_id, created_at DESC)")
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS gift_catalog (
+                gift_id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '🎁',
+                stars_price INTEGER NOT NULL CHECK(stars_price >= 0),
+                rarity TEXT NOT NULL DEFAULT 'common', collectible INTEGER NOT NULL DEFAULT 1,
+                transferable INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS gift_instances (
+                instance_id TEXT PRIMARY KEY, gift_id TEXT NOT NULL,
+                owner_id INTEGER NOT NULL, from_user_id INTEGER NOT NULL,
+                chat_id TEXT, message_id TEXT, created_at INTEGER NOT NULL
+            )
+        """)
+        await con.execute("CREATE INDEX IF NOT EXISTS idx_gift_instances_owner ON gift_instances(owner_id, created_at DESC)")
+        await con.execute("""
+            CREATE TABLE IF NOT EXISTS gift_transfer_events (
+                event_id TEXT PRIMARY KEY, instance_id TEXT NOT NULL,
+                from_user_id INTEGER NOT NULL, to_user_id INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+        """)
+        gift_seeds = [
+            ("paper_crane", "Бумажный журавлик", "Небольшой знак внимания", "🕊️", 25, "common", 1, 1, 1),
+            ("neon_fox", "Неоновая лиса", "Коллекционный светящийся сувенир", "🦊", 75, "rare", 1, 1, 1),
+            ("crystal_flower", "Кристальный цветок", "Редкий коллекционный подарок", "💎", 150, "epic", 1, 1, 1),
+            ("orbit_cat", "Кот на орбите", "Космический коллекционный предмет", "🐈", 300, "epic", 1, 1, 1),
+            ("golden_comet", "Золотая комета", "Легендарный коллекционный подарок", "☄️", 500, "legendary", 1, 1, 1),
+        ]
+        await con.executemany("""
+            INSERT OR IGNORE INTO gift_catalog
+            (gift_id, name, description, emoji, stars_price, rarity, collectible, transferable, active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, gift_seeds)
+        # One-time welcome Stars grant for existing accounts. Demo currency only:
+        # it has no cash value and cannot be purchased or withdrawn.
+        cur = await con.execute("SELECT user_id FROM users")
+        for (existing_user_id,) in await cur.fetchall():
+            wallet = await con.execute("""
+                INSERT OR IGNORE INTO star_wallets(user_id, balance, updated_at)
+                VALUES (?, 500, ?)
+            """, (int(existing_user_id), int(time.time())))
+            if wallet.rowcount == 1:
+                await con.execute("""
+                    INSERT INTO star_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
+                    VALUES (?, ?, 500, 'welcome_bonus', NULL, ?)
+                """, (uuid.uuid4().hex, int(existing_user_id), int(time.time())))
         await con.execute("""
             CREATE TABLE IF NOT EXISTS message_reactions (
                 message_id TEXT NOT NULL,
@@ -567,6 +634,15 @@ async def register(data: RegisterRequest, request: Request) -> dict[str, Any]:
             WHERE user_id=?
         """, (account_number, calling_code, password_hash, user_id))
         await con.execute("UPDATE app_link_codes SET used=1 WHERE code=?", (code,))
+        wallet = await con.execute("""
+            INSERT OR IGNORE INTO star_wallets(user_id, balance, updated_at)
+            VALUES (?, 500, ?)
+        """, (user_id, int(time.time())))
+        if wallet.rowcount == 1:
+            await con.execute("""
+                INSERT INTO star_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
+                VALUES (?, ?, 500, 'welcome_bonus', NULL, ?)
+            """, (uuid.uuid4().hex, user_id, int(time.time())))
         await _clear_auth_attempt(con, attempt_key)
         token, session_id, expires_at = await _create_session_async(
             con, user_id, data.device_label
@@ -937,8 +1013,11 @@ async def get_messages(
             cur = await con.execute("""
                 SELECT m.id, m.sender_id, m.body, m.created_at, m.edited_at,
                        m.forwarded_from_id, a.id, a.original_name, a.media_type,
-                       a.size_bytes, a.sha256
+                       a.size_bytes, a.sha256, m.gift_instance_id, gc.gift_id,
+                       gc.name, gc.emoji, gc.rarity, gc.stars_price, gi.owner_id
                 FROM messages m LEFT JOIN attachments a ON a.id=m.attachment_id
+                LEFT JOIN gift_instances gi ON gi.instance_id=m.gift_instance_id
+                LEFT JOIN gift_catalog gc ON gc.gift_id=gi.gift_id
                 WHERE m.chat_id=? AND m.deleted_at IS NULL
                 ORDER BY m.created_at DESC LIMIT ?
             """, (chat_id, limit))
@@ -946,8 +1025,11 @@ async def get_messages(
             cur = await con.execute("""
                 SELECT m.id, m.sender_id, m.body, m.created_at, m.edited_at,
                        m.forwarded_from_id, a.id, a.original_name, a.media_type,
-                       a.size_bytes, a.sha256
+                       a.size_bytes, a.sha256, m.gift_instance_id, gc.gift_id,
+                       gc.name, gc.emoji, gc.rarity, gc.stars_price, gi.owner_id
                 FROM messages m LEFT JOIN attachments a ON a.id=m.attachment_id
+                LEFT JOIN gift_instances gi ON gi.instance_id=m.gift_instance_id
+                LEFT JOIN gift_catalog gc ON gc.gift_id=gi.gift_id
                 WHERE m.chat_id=? AND m.deleted_at IS NULL AND m.created_at<?
                 ORDER BY m.created_at DESC LIMIT ?
             """, (chat_id, before, limit))
@@ -964,6 +1046,11 @@ async def get_messages(
             "size_bytes": row[9], "sha256": row[10],
             "download_path": f"/chats/{chat_id}/attachments/{row[6]}",
         } if row[6] else None),
+        "gift": ({
+            "instance_id": row[11], "gift_id": row[12], "name": row[13],
+            "emoji": row[14], "rarity": row[15], "stars_price": row[16],
+            "owner_id": row[17],
+        } if row[11] and row[12] else None),
     } for row in rows]}
 
 
@@ -1278,6 +1365,227 @@ async def get_message_reactions(
         """, (message_id,))
         rows = await cur.fetchall()
     return {"success": True, "reactions": [{"reaction": row[0], "count": row[1]} for row in rows]}
+
+
+
+class SendGiftRequest(BaseModel):
+    gift_id: str = Field(min_length=1, max_length=64)
+    recipient_account_number: str | None = Field(default=None, max_length=16)
+    message: str = Field(default="", max_length=500)
+
+
+class TransferCollectibleRequest(BaseModel):
+    recipient_account_number: str = Field(min_length=12, max_length=16)
+
+
+@app.get("/wallet")
+async def get_wallet(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("SELECT balance FROM star_wallets WHERE user_id=?", (user_id,))
+        wallet = await cur.fetchone()
+        if wallet is None:
+            raise HTTPException(status_code=404, detail="Кошелёк Stars не найден.")
+        cur = await con.execute("""
+            SELECT entry_id, delta, reason, reference_id, created_at
+            FROM star_ledger WHERE user_id=? ORDER BY created_at DESC LIMIT 50
+        """, (user_id,))
+        rows = await cur.fetchall()
+    return {"success": True, "currency": "STARS", "balance": int(wallet[0]), "history": [{
+        "id": row[0], "delta": int(row[1]), "reason": row[2],
+        "reference_id": row[3], "created_at": _iso_now(row[4]),
+    } for row in rows]}
+
+
+@app.get("/gifts/catalog")
+async def get_gift_catalog() -> dict[str, Any]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT gift_id, name, description, emoji, stars_price, rarity, collectible, transferable
+            FROM gift_catalog WHERE active=1 ORDER BY stars_price, gift_id
+        """)
+        rows = await cur.fetchall()
+    return {"success": True, "currency": "STARS", "gifts": [{
+        "gift_id": row[0], "name": row[1], "description": row[2], "emoji": row[3],
+        "stars_price": int(row[4]), "rarity": row[5],
+        "collectible": bool(row[6]), "transferable": bool(row[7]),
+    } for row in rows]}
+
+
+@app.get("/collectibles")
+async def get_collectibles(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT gi.instance_id, gi.gift_id, gc.name, gc.emoji, gc.rarity,
+                   gc.transferable, gi.from_user_id, gi.chat_id, gi.message_id,
+                   gi.created_at, u.account_number
+            FROM gift_instances gi JOIN gift_catalog gc ON gc.gift_id=gi.gift_id
+            LEFT JOIN users u ON u.user_id=gi.from_user_id
+            WHERE gi.owner_id=? ORDER BY gi.created_at DESC
+        """, (int(session["user_id"]),))
+        rows = await cur.fetchall()
+    return {"success": True, "collectibles": [{
+        "instance_id": row[0], "gift_id": row[1], "name": row[2], "emoji": row[3],
+        "rarity": row[4], "transferable": bool(row[5]), "from_user_id": row[6],
+        "chat_id": row[7], "message_id": row[8], "created_at": _iso_now(row[9]),
+        "from_account_number": row[10] or "",
+    } for row in rows]}
+
+
+@app.post("/chats/{chat_id}/gifts")
+async def send_chat_gift(chat_id: str, data: SendGiftRequest,
+                         session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    sender_id = int(session["user_id"])
+    now = int(time.time())
+    message_id, instance_id = uuid.uuid4().hex, uuid.uuid4().hex
+    async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        await _require_chat_member(con, chat_id, sender_id)
+        cur = await con.execute("SELECT chat_type FROM chats WHERE id=?", (chat_id,))
+        chat = await cur.fetchone()
+        if chat is None:
+            await con.rollback()
+            raise HTTPException(status_code=404, detail="Чат не найден.")
+        cur = await con.execute("""
+            SELECT cm.user_id, u.account_number FROM chat_members cm
+            JOIN users u ON u.user_id=cm.user_id
+            WHERE cm.chat_id=? AND cm.user_id<>? ORDER BY cm.joined_at
+        """, (chat_id, sender_id))
+        peers = await cur.fetchall()
+        if not peers:
+            await con.rollback()
+            raise HTTPException(status_code=409, detail="В чате нет получателя подарка.")
+        if chat[0] == "private":
+            recipient_id = int(peers[0][0])
+            if data.recipient_account_number and data.recipient_account_number != peers[0][1]:
+                await con.rollback()
+                raise HTTPException(status_code=422, detail="Получатель не совпадает с участником личного чата.")
+        else:
+            if not data.recipient_account_number:
+                await con.rollback()
+                raise HTTPException(status_code=422, detail="Для группового чата укажи номер получателя.")
+            recipient = next((row for row in peers if row[1] == data.recipient_account_number), None)
+            if recipient is None:
+                await con.rollback()
+                raise HTTPException(status_code=404, detail="Получатель не состоит в этой группе.")
+            recipient_id = int(recipient[0])
+        cur = await con.execute("""
+            SELECT gift_id, name, emoji, stars_price, rarity, transferable
+            FROM gift_catalog WHERE gift_id=? AND active=1
+        """, (data.gift_id,))
+        gift = await cur.fetchone()
+        if gift is None:
+            await con.rollback()
+            raise HTTPException(status_code=404, detail="Подарок не найден.")
+        cur = await con.execute("""
+            UPDATE star_wallets SET balance=balance-?, updated_at=?
+            WHERE user_id=? AND balance>=?
+        """, (int(gift[3]), now, sender_id, int(gift[3])))
+        if cur.rowcount != 1:
+            await con.rollback()
+            raise HTTPException(status_code=409, detail="Недостаточно Stars для этого подарка.")
+        await con.execute("""
+            INSERT INTO star_ledger(entry_id, user_id, delta, reason, reference_id, created_at)
+            VALUES (?, ?, ?, 'gift_sent', ?, ?)
+        """, (uuid.uuid4().hex, sender_id, -int(gift[3]), instance_id, now))
+        await con.execute("""
+            INSERT INTO gift_instances
+            (instance_id, gift_id, owner_id, from_user_id, chat_id, message_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (instance_id, gift[0], recipient_id, sender_id, chat_id, message_id, now))
+        body = data.message.strip() or f"{gift[2]} Подарок: {gift[1]}"
+        await con.execute("""
+            INSERT INTO messages(id, chat_id, sender_id, body, created_at, gift_instance_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (message_id, chat_id, sender_id, body, now, instance_id))
+        await con.executemany("INSERT INTO message_receipts(message_id, user_id) VALUES (?, ?)",
+                              [(message_id, int(row[0])) for row in peers])
+        cur = await con.execute("SELECT balance FROM star_wallets WHERE user_id=?", (sender_id,))
+        new_balance = int((await cur.fetchone())[0])
+        await con.commit()
+    gift_payload = {
+        "instance_id": instance_id, "gift_id": gift[0], "name": gift[1],
+        "emoji": gift[2], "stars_price": int(gift[3]), "rarity": gift[4],
+        "transferable": bool(gift[5]), "owner_id": recipient_id,
+    }
+    message = {"id": message_id, "chat_id": chat_id, "sender_id": sender_id,
+               "body": body, "created_at": _iso_now(now), "status": "sent",
+               "gift": gift_payload}
+    await chat_socket_hub.publish(chat_id, {"type": "message.new", "message": message})
+    return {"success": True, "message": message, "balance": new_balance}
+
+
+@app.post("/collectibles/{instance_id}/transfer")
+async def transfer_collectible(instance_id: str, data: TransferCollectibleRequest,
+                                session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    sender_id = int(session["user_id"])
+    recipient_number = data.recipient_account_number.strip()
+    if not recipient_number.startswith("+") or not recipient_number[1:].isdigit():
+        raise HTTPException(status_code=422, detail="Некорректный номер получателя.")
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        cur = await con.execute("SELECT user_id FROM users WHERE account_number=?", (recipient_number,))
+        recipient = await cur.fetchone()
+        if recipient is None:
+            await con.rollback()
+            raise HTTPException(status_code=404, detail="Аккаунт получателя не найден.")
+        recipient_id = int(recipient[0])
+        if recipient_id == sender_id:
+            await con.rollback()
+            raise HTTPException(status_code=422, detail="Нельзя передать предмет самому себе.")
+        cur = await con.execute("""
+            SELECT gi.gift_id, gc.name, gc.transferable
+            FROM gift_instances gi JOIN gift_catalog gc ON gc.gift_id=gi.gift_id
+            WHERE gi.instance_id=? AND gi.owner_id=?
+        """, (instance_id, sender_id))
+        item = await cur.fetchone()
+        if item is None:
+            await con.rollback()
+            raise HTTPException(status_code=404, detail="Коллекционный предмет не найден у этого владельца.")
+        if not item[2]:
+            await con.rollback()
+            raise HTTPException(status_code=403, detail="Этот предмет нельзя передавать.")
+        await con.execute("UPDATE gift_instances SET owner_id=? WHERE instance_id=? AND owner_id=?",
+                          (recipient_id, instance_id, sender_id))
+        await con.execute("""
+            INSERT INTO gift_transfer_events(event_id, instance_id, from_user_id, to_user_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (uuid.uuid4().hex, instance_id, sender_id, recipient_id, now))
+        await con.commit()
+    return {"success": True, "instance_id": instance_id, "gift_id": item[0],
+            "name": item[1], "from_user_id": sender_id, "to_user_id": recipient_id,
+            "transferred_at": _iso_now(now)}
+
+
+@app.get("/collectibles/{instance_id}/history")
+async def collectible_history(instance_id: str,
+                              session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT 1 FROM gift_instances WHERE instance_id=? AND (owner_id=? OR from_user_id=?)
+        """, (instance_id, user_id, user_id))
+        if await cur.fetchone() is None:
+            cur = await con.execute("""
+                SELECT 1 FROM gift_transfer_events
+                WHERE instance_id=? AND (from_user_id=? OR to_user_id=?)
+            """, (instance_id, user_id, user_id))
+            if await cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="История предмета недоступна.")
+        cur = await con.execute("""
+            SELECT e.from_user_id, a.account_number, e.to_user_id, b.account_number, e.created_at
+            FROM gift_transfer_events e
+            JOIN users a ON a.user_id=e.from_user_id
+            JOIN users b ON b.user_id=e.to_user_id
+            WHERE e.instance_id=? ORDER BY e.created_at
+        """, (instance_id,))
+        rows = await cur.fetchall()
+    return {"success": True, "history": [{
+        "from_user_id": row[0], "from_account_number": row[1],
+        "to_user_id": row[2], "to_account_number": row[3],
+        "transferred_at": _iso_now(row[4]),
+    } for row in rows]}
 
 
 async def _require_group_manager(con: aiosqlite.Connection, chat_id: str, user_id: int) -> None:
