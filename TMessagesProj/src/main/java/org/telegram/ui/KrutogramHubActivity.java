@@ -35,6 +35,7 @@ public class KrutogramHubActivity extends BaseFragment {
     private TextView chatsText;
     private TextView giftsText;
     private TextView nftsText;
+    private JSONArray walletTransactions;
 
     @Override
     public boolean onFragmentCreate() {
@@ -66,6 +67,7 @@ public class KrutogramHubActivity extends BaseFragment {
         addSection("Баланс");
         walletText = addInfo("Загружаем Stars и Gram…");
         addButton("Обновить баланс", this::loadWallet);
+        addButton("История операций", this::showWalletHistory);
         addButton("Перевести Stars", () -> startTransfer("STARS"));
         addButton("Перевести Gram", () -> startTransfer("GRAM"));
 
@@ -135,6 +137,7 @@ public class KrutogramHubActivity extends BaseFragment {
             @Override
             public void onSuccess(JSONObject result) {
                 JSONObject balances = result.optJSONObject("balances");
+                walletTransactions = result.optJSONArray("transactions");
                 if (walletText != null) {
                     walletText.setText("⭐ Stars: " + (balances == null ? result.optLong("balance") : balances.optLong("STARS"))
                             + "\n◆ Gram: " + (balances == null ? 0 : balances.optLong("GRAM")));
@@ -145,6 +148,27 @@ public class KrutogramHubActivity extends BaseFragment {
                 if (walletText != null) walletText.setText("Ошибка баланса: " + error.getMessage());
             }
         });
+    }
+
+    private void showWalletHistory() {
+        if (walletTransactions == null || walletTransactions.length() == 0) {
+            showMessage("История операций", "Операций пока нет.");
+            return;
+        }
+        ArrayList<String> entries = new ArrayList<>();
+        for (int i = 0; i < walletTransactions.length(); i++) {
+            JSONObject item = walletTransactions.optJSONObject(i);
+            if (item == null) continue;
+            String currency = item.optString("currency", "STARS");
+            long delta = item.optLong("delta");
+            entries.add((delta >= 0 ? "+" : "") + delta + " " + currency
+                    + " · " + item.optString("reason"));
+        }
+        new AlertDialog.Builder(getParentActivity())
+                .setTitle("История операций")
+                .setItems(entries.toArray(new String[0]), null)
+                .setPositiveButton("Закрыть", null)
+                .show();
     }
 
     private void startTransfer(String currency) {
@@ -211,12 +235,31 @@ public class KrutogramHubActivity extends BaseFragment {
     }
 
     private void loadGifts() {
-        api.getCollectibles(new KrutogramApiClient.Callback<JSONObject>() {
+        api.getGiftHistory(new KrutogramApiClient.Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
-                JSONArray gifts = result.optJSONArray("collectibles");
+                JSONArray gifts = result.optJSONArray("gifts");
                 int count = gifts == null ? 0 : gifts.length();
-                if (giftsText != null) giftsText.setText("Коллекционных подарков: " + count);
+                if (giftsText != null) {
+                    giftsText.setText("Отправлено и получено подарков: " + count);
+                    if (count > 0) {
+                        ArrayList<String> labels = new ArrayList<>();
+                        for (int i = 0; i < gifts.length(); i++) {
+                            JSONObject gift = gifts.optJSONObject(i);
+                            if (gift == null) continue;
+                            String direction = gift.optBoolean("owned_by_me") ? "Получен" : "Отправлен";
+                            labels.add(gift.optString("emoji") + " " + gift.optString("name")
+                                    + " · " + direction + " · " + gift.optString("rarity"));
+                        }
+                        giftsText.setOnClickListener(v -> new AlertDialog.Builder(getParentActivity())
+                                .setTitle("История подарков")
+                                .setItems(labels.toArray(new String[0]), null)
+                                .setPositiveButton("Закрыть", null)
+                                .show());
+                    } else {
+                        giftsText.setOnClickListener(null);
+                    }
+                }
             }
             @Override
             public void onError(KrutogramApiClient.ApiException error) {
