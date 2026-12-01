@@ -91,3 +91,12 @@ Every Krutogram account receives the full Premium feature set for free by defaul
 ## Hosting note
 
 A self-hosted API running on the owner's phone can serve as the initial host, but it is available only while the phone, network and server process remain reachable. Use persistent backups and avoid storing irreplaceable collectible ownership solely in volatile app state. A stable always-on host can be considered later without changing the client-facing API.
+
+
+## Session response contract (required backend change)
+
+The current backend does **not** issue sessions yet. The Android API client now supports an optional opaque token in successful `/auth/register` and `/auth/login` responses. The backend should add a top-level `access_token` field (preferred; `session_token` is accepted for transition compatibility) and return it only after successful credential verification. The token must be cryptographically random, scoped to one device/session, expire, and be revocable. Store only a secure hash of the token server-side. Never put the token in the `account` profile object or logs.
+
+Authenticated non-public API requests from the Android client automatically send `Authorization: Bearer <token>` when one has been issued. `/health`, `/auth/login` and `/auth/register` are deliberately excluded. `clearLocalSession()` clears the token on this device only; it does not revoke the server-side session. A server logout/revoke endpoint is still required.
+
+The client-side token handling is preparatory. Until the backend implements and tests token issuance and authenticated endpoints, `Account.hasSession` will be false and authenticated messaging is not available.
