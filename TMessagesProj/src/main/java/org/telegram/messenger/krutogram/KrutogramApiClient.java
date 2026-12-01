@@ -257,13 +257,20 @@ public final class KrutogramApiClient {
                         deliverError(callback, result.optString("message", "Сервер отклонил запрос."));
                         return;
                     }
-                    clearLocalSession();
+                    // Validate the complete account payload before replacing an existing session.
                     JSONObject account = result.getJSONObject("account");
+                    String krutoNumber = account.getString("kruto_number");
+                    if (isBlank(krutoNumber)) {
+                        deliverError(callback, "Сервер вернул пустой KR-номер.");
+                        return;
+                    }
                     String sessionToken = result.optString("access_token", "");
                     if (sessionToken.isEmpty()) {
                         sessionToken = result.optString("session_token", "");
                     }
                     boolean hasSession = !sessionToken.isEmpty();
+                    // A successful new authentication replaces the old device session.
+                    clearLocalSession();
                     if (hasSession) {
                         storeSessionToken(sessionToken);
                     }
@@ -322,6 +329,11 @@ public final class KrutogramApiClient {
                         ? new JSONObject() : new JSONObject(responseText);
 
                 if (status < 200 || status >= 300) {
+                    // A 401 from a protected endpoint means this stored session is no longer valid.
+                    // Public login/registration failures must never clear an existing session.
+                    if (status == HttpURLConnection.HTTP_UNAUTHORIZED && !publicEndpoint) {
+                        clearLocalSession();
+                    }
                     String message = response.optString("detail",
                             response.optString("message", "Ошибка сервера."));
                     postError(callback, new ApiException(message, status));
