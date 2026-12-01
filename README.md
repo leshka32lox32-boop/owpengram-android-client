@@ -11,10 +11,11 @@ This repository is currently in the **port/bootstrap stage**. The Android applic
 - A native Krutogram login/registration screen is now wired into the inherited login activity for normal sign-in.
 - The login screen calls the independent FastAPI identity service; it does not send credentials to Telegram MTProto.
 - Registration uses the one-time 8-digit code issued by the Krutogram bot, a selected international calling code and an account password.
-- The login screen checks an existing saved Krutogram session and supports server-side logout.
+- The login screen checks an existing saved Krutogram session, supports server-side logout, and lists/revokes other active device sessions.
+- Registration loads the full country/calling-code catalogue from the backend and presents a country picker.
 - The previous OwpenGram multi-server implementation is not the Krutogram account system.
 - The FastAPI identity/session backend is included under backend/; it still needs deployment and runtime verification.
-- No Krutogram APK has been built or runtime-tested from this branch yet.
+- Backend tests and Android Java compilation are checked by the GitHub Actions validation workflow; no Krutogram APK has been built or device-runtime-tested from this branch yet.
 
 ## Architecture warning
 
