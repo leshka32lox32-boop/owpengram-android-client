@@ -567,7 +567,7 @@ async def get_messages(
         await _require_chat_member(con, chat_id, int(session["user_id"]))
         if before is None:
             cur = await con.execute("""
-                SELECT id, sender_id, body, created_at, edited_at
+                SELECT id, sender_id, body, created_at, edited_at, forwarded_from_id
                 FROM messages WHERE chat_id=? AND deleted_at IS NULL
                 ORDER BY created_at DESC LIMIT ?
             """, (chat_id, limit))
@@ -583,6 +583,8 @@ async def get_messages(
         "id": row[0], "sender_id": row[1], "body": row[2],
         "created_at": _iso_now(row[3]),
         "edited_at": _iso_now(row[4]) if row[4] else None,
+        "forwarded": row[5] is not None,
+        "forwarded_from_id": row[5],
     } for row in rows]}
 
 
