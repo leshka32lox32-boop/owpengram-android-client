@@ -749,6 +749,63 @@ async def mark_chat_read(
     return {"success": True}
 
 
+@app.post("/chats/{chat_id}/messages/{message_id}/delivered")
+async def mark_message_delivered(
+    chat_id: str,
+    message_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    user_id = int(session["user_id"])
+    now = int(time.time())
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, user_id)
+        cur = await con.execute("""
+            UPDATE message_receipts
+            SET delivered_at=COALESCE(delivered_at, ?)
+            WHERE message_id=? AND user_id=?
+              AND message_id IN (SELECT id FROM messages WHERE chat_id=?)
+        """, (now, message_id, user_id, chat_id))
+        await con.commit()
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Получатель или сообщение не найдены.")
+    await chat_socket_hub.publish(chat_id, {
+        "type": "message.delivered", "message_id": message_id,
+        "user_id": user_id, "delivered_at": _iso_now(now),
+    })
+    return {"success": True}
+
+
+@app.get("/chats/{chat_id}/messages/{message_id}/receipts")
+async def get_message_receipts(
+    chat_id: str,
+    message_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            SELECT u.account_number, r.delivered_at, r.read_at
+            FROM message_receipts r
+            JOIN users u ON u.user_id=r.user_id
+            WHERE r.message_id=? AND r.message_id IN (
+                SELECT id FROM messages WHERE chat_id=?
+            )
+            ORDER BY r.user_id
+        """, (message_id, chat_id))
+        rows = await cur.fetchall()
+        cur = await con.execute(
+            "SELECT 1 FROM messages WHERE id=? AND chat_id=?",
+            (message_id, chat_id),
+        )
+        if await cur.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+    return {"success": True, "receipts": [{
+        "account_number": row[0],
+        "delivered_at": _iso_now(row[1]) if row[1] else None,
+        "read_at": _iso_now(row[2]) if row[2] else None,
+    } for row in rows]}
+
+
 @app.patch("/chats/{chat_id}/messages/{message_id}")
 async def edit_message(
     chat_id: str,
