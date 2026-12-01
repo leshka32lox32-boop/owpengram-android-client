@@ -105,3 +105,74 @@ The client-side token handling is preparatory. Until the backend implements and 
 ## Android session token storage hardening
 
 On Android API 23 and newer, the client encrypts opaque session tokens with AES-GCM using a non-exportable key held by Android Keystore. SharedPreferences stores only the ciphertext and IV. If encryption or decryption fails, the client will not send the unreadable persisted token. On API 21-22, a token is held in process memory only and is not persisted. The client also removes the legacy plaintext token preference during startup. This protects local-at-rest storage; it does not replace HTTPS, server-side token hashing, expiry, rotation or revocation.
+
+
+## Required server-side session implementation (not yet implemented)
+
+This section is a binding implementation contract for the separate FastAPI backend. It is not evidence that these routes or tables already exist.
+
+### Session storage
+
+Add a dedicated `app_sessions` table in the same SQLite database used by `auth_link`:
+
+- `id`: integer primary key
+- `user_id`: foreign key/reference to the existing users row
+- `token_hash`: unique SHA-256 digest of a cryptographically random opaque token; never store the raw token
+- `created_at`: UTC timestamp
+- `expires_at`: UTC timestamp
+- `revoked_at`: nullable UTC timestamp
+- `device_label`: optional bounded descriptive label, never trusted for authorization
+
+Create indexes on `token_hash`, `user_id`, and `expires_at`. Generate at least 32 random bytes using Python's `secrets.token_urlsafe(32)`. Return the raw token exactly once, only in the successful TLS response. Compare token digests using constant-time comparison where application-level comparisons are required. Never log Authorization headers or raw tokens.
+
+### Authentication lifecycle
+
+Both successful `POST /auth/register` and `POST /auth/login` must create a new device session and return:
+
+```json
+{
+  "success": true,
+  "message": "Вход выполнен",
+  "account": {
+    "kruto_number": "KR-ACCOUNT-NUMBER",
+    "display_name": "..."
+  },
+  "access_token": "opaque-random-token",
+  "token_type": "Bearer",
+  "expires_at": "UTC ISO-8601 timestamp"
+}
+```
+
+The existing account object must not contain the token. Registration must remain atomic with consuming the one-time bot code and setting the password. Login must issue a token only after the existing PBKDF2 password verification succeeds. Use a documented finite lifetime (initial proposal: 30 days); do not silently extend expiry on every request.
+
+### Protected routes
+
+- `GET /auth/me`: return the authenticated account profile.
+- `POST /auth/logout`: revoke only the current session.
+- `GET /auth/sessions`: list the current account's active sessions without token material.
+- `DELETE /auth/sessions/{session_id}`: revoke another session belonging to the same account, subject to re-authentication/owner policy.
+
+A shared FastAPI dependency must parse `Authorization: Bearer`, hash the presented token, and accept it only if a matching row exists, is not revoked, and has not expired. All future chats, messages, media, gifts, Stars and Gram endpoints must use that dependency. Return 401 for missing, invalid, expired or revoked sessions. Do not trust a user_id supplied in request JSON to select the acting account.
+
+Logout must revoke server-side first; the Android client should clear its local token after the server confirms success (and may offer a local-only clear if the server is unreachable, clearly indicating that remote revocation could not be confirmed).
+
+### Security and operational requirements
+
+- Deploy public API only behind HTTPS; do not enable wildcard CORS for a native Android-only API without a concrete web-client requirement.
+- Add per-IP and per-account rate limits to login and registration; use generic login failure messages to reduce account enumeration.
+- Keep password hashing parameters explicit and versioned so they can be upgraded.
+- Use SQLite transactions for session creation, code consumption and revocation.
+- Provide a database backup/migration before deploying the new table.
+- Never put bot tokens, signing credentials, database files or session secrets in the Android repository or APK.
+
+### Integration test acceptance criteria
+
+1. Correct credentials create a session and return a token once.
+2. Wrong credentials create no session.
+3. Missing, malformed, revoked and expired tokens all receive 401.
+4. A valid token resolves the correct account even if the request body contains another user's identifier.
+5. Logging out revokes that token immediately; a second device/session for the same account remains active.
+6. A user can revoke one of their own other sessions, but cannot revoke another account's session.
+7. Raw tokens do not appear in database rows, application logs or error messages.
+8. The Android client can authenticate, restart, decrypt its stored token on supported devices, call `/auth/me`, and log out.
+
