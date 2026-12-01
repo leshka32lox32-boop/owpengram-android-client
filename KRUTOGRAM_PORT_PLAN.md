@@ -4,6 +4,12 @@
 
 All changes are isolated on `krutogram/core-bootstrap`. The default `main` branch has not been changed.
 
+## UI preservation requirement
+
+Krutogram is a Telegram Android fork with its own server infrastructure, not a ground-up messenger redesign. Preserve the inherited Telegram interface and interaction patterns as closely as possible: navigation, chat list, conversations, contacts, profiles, settings, menus, animations, layout and controls should remain familiar and visually consistent with the upstream client.
+
+Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens with custom layouts unless a server/authentication integration makes a narrowly scoped change unavoidable. Branding changes (app name, launcher icon and product identity) are allowed, but the product UI should otherwise remain the Telegram UI. Add Gram, Stars, gifts and the free Premium entitlement by integrating into the existing Telegram-style screens and flows rather than redesigning them.
+
 ## Repository audit
 
 - Java-based Android client derived from Telegram for Android under GPL-2.0-or-later.
