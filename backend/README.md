@@ -13,6 +13,7 @@ This is the first independent FastAPI backend milestone for the Android client.
 - 30-day sessions, /auth/me, logout, session listing and per-device revocation.
 - Premium entitlement is returned as enabled for every account.
 - Authenticated private-chat creation, chat listing, message history, message sending and read timestamps.
+- Group creation, member listing, adding/removing members, group rename and leave operations with owner/admin authorization.
 - Every chat and message endpoint checks authenticated membership; message bodies are limited to 4,096 characters.
 - No KR-number namespace, KR coins, casino, betting or gambling features.
 
@@ -35,4 +36,4 @@ Keep the bot and API pointed at the same data/krutogram.db. For access from anot
 
 ## Current scope boundary
 
-The backend now has a first private-chat/message API milestone in addition to identity and sessions. It is not yet connected to Telegram's inherited MTProto controllers or Android chat screens. Group/channel management, edits/deletes/forwarding/reactions, delivery receipts, WebSocket live sync, media, push notifications, calls, contacts, gifts, Stars, Gram and admin operations remain unimplemented. Backend tests have not been executed in this environment. No APK or Android device test is claimed.
+The backend now has private-chat/message APIs and initial group management in addition to identity and sessions. It is not yet connected to Telegram's inherited MTProto controllers or Android chat screens. Channels, edits/deletes/forwarding/reactions, delivery receipts, WebSocket live sync, media, push notifications, calls, contacts, gifts, Stars, Gram and admin operations remain unimplemented. Backend tests have not been executed in this environment. No APK or Android device test is claimed.
