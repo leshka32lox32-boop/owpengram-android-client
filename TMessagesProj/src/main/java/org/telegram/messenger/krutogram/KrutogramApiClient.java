@@ -33,8 +33,8 @@ import java.util.concurrent.Executors;
  * Small native HTTP client for the existing Krutogram FastAPI auth API.
  *
  * Current backend contract:
- *   POST /auth/register { kruto_number, code, password }
- *   POST /auth/login    { kruto_number, password }
+ *   POST /auth/register { account_number, code, password }
+ *   POST /auth/login    { account_number, password }
  *   GET  /health
  *
  * This client does not store passwords. Opaque server-issued session tokens
@@ -67,12 +67,12 @@ public final class KrutogramApiClient {
     }
 
     public static final class Account {
-        public final String krutoNumber;
+        public final String accountNumber;
         public final String displayName;
         public final boolean hasSession;
 
         private Account(JSONObject json, boolean hasSession) throws JSONException {
-            krutoNumber = json.getString("kruto_number");
+            accountNumber = json.getString("account_number");
             displayName = json.optString("display_name", "");
             this.hasSession = hasSession;
         }
@@ -211,15 +211,15 @@ public final class KrutogramApiClient {
         execute("GET", "/health", null, callback);
     }
 
-    public void register(String krutoNumber, String code, String password,
+    public void register(String countryCallingCode, String code, String password,
                          Callback<Account> callback) {
-        if (isBlank(krutoNumber) || isBlank(code) || password == null || password.length() < 8) {
-            deliverError(callback, "Проверь KR-номер, код и пароль (минимум 8 символов).");
+        if (isBlank(countryCallingCode) || !countryCallingCode.trim().matches("\\+[1-9][0-9]{0,3}") || isBlank(code) || password == null || password.length() < 8) {
+            deliverError(callback, "Проверь номер аккаунта, код и пароль (минимум 8 символов).");
             return;
         }
         JSONObject body = new JSONObject();
         try {
-            body.put("kruto_number", krutoNumber.trim().toUpperCase());
+            body.put("country_calling_code", countryCallingCode.trim());
             body.put("code", code.trim());
             body.put("password", password);
         } catch (JSONException impossible) {
@@ -229,14 +229,14 @@ public final class KrutogramApiClient {
         executeAccount("/auth/register", body, callback);
     }
 
-    public void login(String krutoNumber, String password, Callback<Account> callback) {
-        if (isBlank(krutoNumber) || password == null || password.isEmpty()) {
-            deliverError(callback, "Введи KR-номер и пароль.");
+    public void login(String accountNumber, String password, Callback<Account> callback) {
+        if (isBlank(accountNumber) || !accountNumber.trim().matches("\\+[1-9][0-9]{5,14}") || password == null || password.isEmpty()) {
+            deliverError(callback, "Введи номер аккаунта и пароль.");
             return;
         }
         JSONObject body = new JSONObject();
         try {
-            body.put("kruto_number", krutoNumber.trim().toUpperCase());
+            body.put("account_number", accountNumber.trim().toUpperCase());
             body.put("password", password);
         } catch (JSONException impossible) {
             deliverError(callback, "Не удалось подготовить запрос.");
@@ -259,9 +259,9 @@ public final class KrutogramApiClient {
                 try {
                     JSONObject accountJson = result.optJSONObject("account");
                     if (accountJson == null) accountJson = result;
-                    String number = accountJson.optString("kruto_number", "");
+                    String number = accountJson.optString("account_number", "");
                     if (isBlank(number)) {
-                        deliverError(callback, "Сервер вернул профиль без KR-номера.");
+                        deliverError(callback, "Сервер вернул профиль без номер аккаунтаа.");
                         return;
                     }
                     account = new Account(accountJson, true);
@@ -382,9 +382,9 @@ public final class KrutogramApiClient {
                     }
                     // Validate the complete account payload before replacing an existing session.
                     JSONObject account = result.getJSONObject("account");
-                    String krutoNumber = account.getString("kruto_number");
-                    if (isBlank(krutoNumber)) {
-                        deliverError(callback, "Сервер вернул пустой KR-номер.");
+                    String accountNumber = account.getString("account_number");
+                    if (isBlank(accountNumber)) {
+                        deliverError(callback, "Сервер вернул пустой номер аккаунта.");
                         return;
                     }
                     String sessionToken = result.optString("access_token", "");
