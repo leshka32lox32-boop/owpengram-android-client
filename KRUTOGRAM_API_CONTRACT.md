@@ -331,3 +331,15 @@ This first implementation uses an in-process connection hub. It supports a singl
 
 
 Android client note: `KrutogramApiClient.connectChatSocket(chatId, listener)` opens a chat event stream, `disconnectChatSocket(chatId)` closes one stream, and `disconnectAllChatSockets()` closes all streams. The client uses OkHttp WebSocket with periodic ping frames. It delivers parsed JSON events to the listener on the main thread. It does not yet update Telegram's inherited message list automatically; the UI must consume these event types and reload history after reconnect.
+
+
+## Delivery and read receipts
+
+The backend stores one receipt row per message recipient. New messages and forwarded messages initialize recipient receipts.
+
+- `POST /chats/{chat_id}/messages/{message_id}/delivered` marks the authenticated recipient's message as delivered. Repeated calls preserve the first delivery timestamp.
+- `POST /chats/{chat_id}/read` updates the member's read timestamp and marks all incoming messages in that chat as delivered and read.
+- `GET /chats/{chat_id}/messages/{message_id}/receipts` returns each recipient account number with nullable `delivered_at` and `read_at` timestamps.
+- WebSocket event `message.delivered` is emitted when a recipient acknowledges delivery; `chat.read` is emitted when a member marks the chat read.
+
+Android methods: `markMessageDelivered(chatId, messageId, callback)` and `getMessageReceipts(chatId, messageId, callback)`. The app still needs to call these methods from its actual message receive/read lifecycle; merely receiving a WebSocket event does not automatically acknowledge delivery.
