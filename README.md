@@ -8,13 +8,17 @@ This repository is currently in the **port/bootstrap stage**. The Android applic
 
 - Android Java client based on the upstream Telegram Android codebase.
 - Application ID: `com.krutogram.messenger`.
-- Native screens and messaging engine are inherited and still require integration work.
-- The previous OwpenGram multi-server implementation is not the Krutogram account system.\n- A new FastAPI identity/session backend is included under backend/; it is not yet deployed or runtime-tested.
+- A native Krutogram login/registration screen is now wired into the inherited login activity for normal sign-in.
+- The login screen calls the independent FastAPI identity service; it does not send credentials to Telegram MTProto.
+- Registration uses the one-time 8-digit code issued by the Krutogram bot, a selected international calling code and an account password.
+- The login screen checks an existing saved Krutogram session and supports server-side logout.
+- The previous OwpenGram multi-server implementation is not the Krutogram account system.
+- The FastAPI identity/session backend is included under backend/; it still needs deployment and runtime verification.
 - No Krutogram APK has been built or runtime-tested from this branch yet.
 
 ## Architecture warning
 
-The inherited client communicates with Telegram-compatible MTProto servers. The Krutogram backend is a FastAPI service. These protocols are not interchangeable. A native API/authentication adapter and a real messaging transport must be implemented before this client can operate as an independent Krutogram messenger.
+The inherited messaging client communicates with Telegram-compatible MTProto servers. The Krutogram backend is a FastAPI service. These protocols are not interchangeable. Native Krutogram login is now connected to the API, but the existing chat list, messages, contacts and media UI still use the inherited Telegram data layer. A separate Krutogram messaging transport and UI integration are still required before this client can operate as a fully independent messenger.
 
 See [KRUTOGRAM_FULL_PRODUCT_SPEC.md](KRUTOGRAM_FULL_PRODUCT_SPEC.md), [KRUTOGRAM_PORT_PLAN.md](KRUTOGRAM_PORT_PLAN.md), [KRUTOGRAM_API_CONTRACT.md](KRUTOGRAM_API_CONTRACT.md), and [KRUTOGRAM_ADMIN_PANEL_SPEC.md](KRUTOGRAM_ADMIN_PANEL_SPEC.md).
 
