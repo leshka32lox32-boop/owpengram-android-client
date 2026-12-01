@@ -61,4 +61,4 @@ The panel is **not yet functional**: the current backend contract has no admin r
 
 ## Product decision: no coins
 
-Krutogram has no KR coin wallet or coin economy. The product direction is gifts, NFT-style collectibles and Stars as separately defined features. Admin tooling must manage gifts, collectibles, ownership/transfers and (if specified) Stars, not coin balances. The current legacy backend `coins` response field is not a product feature and should be removed/deprecated server-side when backend source is available.
+Krutogram has no KR coin wallet or coin economy. The product direction is gifts, NFT-style collectibles, Telegram-style Stars and a separate Gram system. Stars and Gram must remain distinct; Gram's exact mechanics still need product definition. All users receive the full Premium feature set for free, with no paid subscriptions or expiry. Admin tooling must manage gifts, collectibles, ownership/transfers, Stars and Gram, not coin balances. The current legacy backend `coins` response field is not a product feature and should be removed/deprecated server-side when backend source is available.
