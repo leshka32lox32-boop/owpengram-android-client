@@ -28,6 +28,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
 
 /**
  * Small native HTTP client for the Krutogram FastAPI auth API.
@@ -58,6 +66,8 @@ public final class KrutogramApiClient {
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final OkHttpClient SOCKET_CLIENT = new OkHttpClient.Builder().build();
+    private final Map<String, WebSocket> chatSockets = new ConcurrentHashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private final SharedPreferences preferences;
@@ -692,6 +702,88 @@ public final class KrutogramApiClient {
         }
         execute("GET", "/chats/" + chatId + "/messages/" + messageId
                 + "/reactions", null, callback);
+    }
+
+    public interface ChatSocketListener {
+        void onEvent(JSONObject event);
+        void onClosed();
+        void onError(String message);
+    }
+
+    /**
+     * Opens a live event stream for a chat. The listener receives server event JSON
+     * on the main thread. The backend currently authenticates this WebSocket with
+     * a short-lived session token in the query string; use HTTPS/WSS in production.
+     */
+    public void connectChatSocket(String chatId, ChatSocketListener listener) {
+        if (listener == null || !isValidChatId(chatId)) {
+            if (listener != null) listener.onError("Некорректный идентификатор чата.");
+            return;
+        }
+        String token = getSessionToken();
+        if (isBlank(token)) {
+            MAIN.post(() -> listener.onError("Сначала войдите в Krutogram."));
+            return;
+        }
+        disconnectChatSocket(chatId);
+        String base = getBaseUrl();
+        String socketBase = base.startsWith("https://")
+                ? "wss://" + base.substring(8)
+                : base.startsWith("http://") ? "ws://" + base.substring(7) : base;
+        while (socketBase.endsWith("/")) {
+            socketBase = socketBase.substring(0, socketBase.length() - 1);
+        }
+        okhttp3.HttpUrl parsed = okhttp3.HttpUrl.parse(
+                socketBase + "/ws/chats/" + chatId);
+        if (parsed == null) {
+            MAIN.post(() -> listener.onError("Некорректный адрес Krutogram API."));
+            return;
+        }
+        okhttp3.HttpUrl socketUrl = parsed.newBuilder()
+                .addQueryParameter("token", token)
+                .build();
+        Request request = new Request.Builder().url(socketUrl).build();
+        WebSocket socket = SOCKET_CLIENT.newWebSocket(request, new WebSocketListener() {
+            @Override
+            public void onMessage(WebSocket webSocket, String text) {
+                try {
+                    JSONObject event = new JSONObject(text);
+                    MAIN.post(() -> listener.onEvent(event));
+                } catch (JSONException error) {
+                    MAIN.post(() -> listener.onError("Сервер прислал некорректное событие."));
+                }
+            }
+
+            @Override
+            public void onClosed(WebSocket webSocket, int code, String reason) {
+                chatSockets.remove(chatId, webSocket);
+                MAIN.post(listener::onClosed);
+            }
+
+            @Override
+            public void onFailure(WebSocket webSocket, Throwable error, Response response) {
+                chatSockets.remove(chatId, webSocket);
+                String message = response != null
+                        ? "WebSocket отклонён сервером: HTTP " + response.code()
+                        : "Потеряно соединение с Krutogram.";
+                MAIN.post(() -> listener.onError(message));
+            }
+        });
+        chatSockets.put(chatId, socket);
+    }
+
+    /** Closes the live event stream for one chat. */
+    public void disconnectChatSocket(String chatId) {
+        WebSocket socket = chatSockets.remove(chatId);
+        if (socket != null) socket.close(1000, "Chat closed");
+    }
+
+    /** Closes all active chat event streams, for example on logout. */
+    public void disconnectAllChatSockets() {
+        for (Map.Entry<String, WebSocket> entry : chatSockets.entrySet()) {
+            WebSocket socket = chatSockets.remove(entry.getKey());
+            if (socket != null) socket.close(1000, "Session ended");
+        }
     }
 
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
