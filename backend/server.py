@@ -108,7 +108,11 @@ async def _ensure_schema() -> None:
                 user_id INTEGER PRIMARY KEY,
                 username TEXT NOT NULL DEFAULT '',
                 display_name TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                coins INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_daily TEXT,
+                kruto_number TEXT,
+                number_kind TEXT NOT NULL DEFAULT 'normal'
             )
         """)
         cur = await con.execute("PRAGMA table_info(users)")
