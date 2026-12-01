@@ -50,3 +50,10 @@ The next architectural milestone is a real authenticated messaging API, likely R
 - The Android API client has not been compiled, run, or tested on a device.
 - No APK has been produced.
 - The inherited phone-number/MTProto login is still present and has not yet been replaced.
+
+
+## Required admin panel
+
+The admin panel is a first-class Krutogram requirement. Its implementation contract is documented in [KRUTOGRAM_ADMIN_PANEL_SPEC.md](KRUTOGRAM_ADMIN_PANEL_SPEC.md). The specification covers overview, user investigation, moderation, KR economy and ledger, identifier issuance, audit logs, bot/system operations, roles and server-side authorization.
+
+The panel is **not yet functional**: the current backend contract has no admin roles, admin endpoints or session tokens. Do not expose fake admin controls or rely on hiding UI elements as security. Implement server-side sessions and permission checks before enabling privileged operations.
