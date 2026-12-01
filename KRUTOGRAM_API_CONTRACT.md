@@ -272,3 +272,16 @@ Never include raw tokens, token hashes, passwords, or secrets in session-list re
 ### Registration request/response summary
 
 Registration sends the selected `country_calling_code`, one-time bot-issued `code`, and password. The server generates and returns `account_number`. Login sends `account_number` and password. The Android client must not accept a client-supplied random suffix.
+
+
+## Private messaging API milestone
+
+The backend now exposes an initial authenticated private-chat API. All routes require the existing Bearer session and enforce chat membership.
+
+- `POST /chats` with `{"peer_account_number":"+..." }` creates or returns the existing one-to-one chat with that account.
+- `GET /chats` lists the authenticated account's chats and latest text preview.
+- `GET /chats/{chat_id}/messages?limit=50&before=<unix_timestamp>` returns up to 100 messages in chronological order.
+- `POST /chats/{chat_id}/messages` with `{"body":"..." }` sends a text message (1–4096 characters).
+- `POST /chats/{chat_id}/read` records the member's latest read timestamp.
+
+New SQLite tables: `chats`, `chat_members`, and `messages`. Chat membership is checked server-side for reads and writes. These routes are a backend milestone only: Android's Telegram chat UI and MTProto data controllers are not yet connected to them. There is no WebSocket/live delivery, offline sync, attachments, group/channel API, edit/delete/forward/reaction API, or push notification integration yet.
