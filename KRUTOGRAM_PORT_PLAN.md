@@ -20,7 +20,7 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 - Main code module: `:TMessagesProj`; application variants include `:TMessagesProj_App` and `:TMessagesProj_AppStandalone`.
 - The inherited app uses MTProto and its original phone-number authorization flow.
 - The inherited OwpenGram server selector supports Telegram-compatible MTProto servers; it is not a generic REST backend adapter.
-- The Krutogram FastAPI backend is a separate protocol and requires a native HTTP/WebSocket layer.
+- The Krutogram FastAPI backend is a separate protocol and requires a native HTTP/WebSocket layer. A new backend/server.py identity/session implementation is now included in this repository.
 
 ## Changes committed
 
@@ -36,7 +36,7 @@ Do not introduce a redesigned Krutogram-specific UI or replace Telegram screens 
 
 ## Important backend limitation
 
-The existing authentication routes return account profile data but no session token. They can verify registration/login, but they cannot safely authorize subsequent chat requests. Before messenger integration, add opaque, expiring, revocable sessions and authenticated endpoints.
+The legacy root-level server.py returns account profile data without a session token. A replacement implementation now exists at backend/server.py: it generates virtual international account numbers and implements opaque expiring sessions, /auth/me, logout and session revocation. It still needs deployment in Termux and runtime verification before chat integration.
 
 First-time app registration uses an eight-digit Telegram bot `/link` code, expiring after five minutes. The user selects an international calling code; the server generates a globally unique synthetic account number by appending random digits. Later login uses that account number and app password. It is an account ID, not a real phone number, and does not use SMS or carrier services.
 
