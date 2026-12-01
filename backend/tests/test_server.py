@@ -198,3 +198,47 @@ def test_message_edit_delete_forward_and_reactions(tmp_path, monkeypatch):
             assert history.json()["messages"] == []
 
     run(scenario())
+
+
+def test_websocket_hub_only_sends_to_current_chat_members(tmp_path, monkeypatch):
+    class FakeSocket:
+        def __init__(self):
+            self.events = []
+            self.closed = []
+
+        async def accept(self):
+            return None
+
+        async def send_json(self, event):
+            self.events.append(event)
+
+        async def close(self, code=1000):
+            self.closed.append(code)
+
+    async def scenario():
+        db_path = tmp_path / "krutogram-socket-hub.db"
+        monkeypatch.setattr(api, "DB_PATH", db_path)
+        await api._ensure_schema()
+        async with aiosqlite.connect(db_path) as con:
+            await con.execute(
+                "INSERT INTO chats(id, chat_type, title, created_at) VALUES (?, 'private', '', 1)",
+                ("socket-chat",),
+            )
+            await con.execute(
+                "INSERT INTO chat_members(chat_id, user_id, joined_at) VALUES (?, ?, 1)",
+                ("socket-chat", 301),
+            )
+            await con.commit()
+
+        member_socket = FakeSocket()
+        removed_socket = FakeSocket()
+        await api.chat_socket_hub.connect("socket-chat", member_socket, 301)
+        await api.chat_socket_hub.connect("socket-chat", removed_socket, 302)
+        await api.chat_socket_hub.publish("socket-chat", {"type": "message.new"})
+
+        assert member_socket.events == [{"type": "message.new"}]
+        assert removed_socket.events == []
+        assert removed_socket.closed == [4404]
+        api.chat_socket_hub.disconnect("socket-chat", member_socket)
+
+    run(scenario())
