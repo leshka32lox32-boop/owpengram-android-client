@@ -54,6 +54,11 @@ The next architectural milestone is a real authenticated messaging API, likely R
 
 ## Required admin panel
 
-The admin panel is a first-class Krutogram requirement. Its implementation contract is documented in [KRUTOGRAM_ADMIN_PANEL_SPEC.md](KRUTOGRAM_ADMIN_PANEL_SPEC.md). The specification covers overview, user investigation, moderation, KR economy and ledger, identifier issuance, audit logs, bot/system operations, roles and server-side authorization.
+The admin panel is a first-class Krutogram requirement. Its implementation contract is documented in [KRUTOGRAM_ADMIN_PANEL_SPEC.md](KRUTOGRAM_ADMIN_PANEL_SPEC.md). The specification covers overview, user investigation, moderation, gifts/NFT collectibles and Stars, identifier issuance, audit logs, bot/system operations, roles and server-side authorization.
 
 The panel is **not yet functional**: the current backend contract has no admin roles, admin endpoints or session tokens. Do not expose fake admin controls or rely on hiding UI elements as security. Implement server-side sessions and permission checks before enabling privileged operations.
+
+
+## Product decision: no coins
+
+Krutogram has no KR coin wallet or coin economy. The product direction is gifts, NFT-style collectibles and Stars as separately defined features. Admin tooling must manage gifts, collectibles, ownership/transfers and (if specified) Stars, not coin balances. The current legacy backend `coins` response field is not a product feature and should be removed/deprecated server-side when backend source is available.
