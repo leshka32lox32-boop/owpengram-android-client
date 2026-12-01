@@ -23,7 +23,10 @@ Provide a separate, owner-controlled administration area for operating Krutogram
    - issue and manage gifts, collectible items and NFT-style assets;
    - inspect ownership, collection history and transfers;
    - configure gift catalogues, rarity metadata and availability;
-   - manage Stars separately if the product defines them as a points balance; do not introduce a KR coin wallet.
+   - manage Stars as a Telegram-style digital balance, separate from Gram;
+   - manage Gram as a separate product system; its exact earning, spending and transfer rules remain to be specified;
+   - show Premium as enabled for every account by default, with no payment, subscription expiry or paid-only tier;
+   - do not introduce a KR coin wallet.
 4. **KR identifiers**
    - inspect issued identifiers and ownership;
    - review issuance history and bot-originated requests;
@@ -65,7 +68,8 @@ The current API contract has no session token and no admin routes. Before the pa
 - `POST /admin/users/{id}/suspend` and `POST /admin/users/{id}/restore`;
 - `GET /admin/gifts` and `POST /admin/gifts/issue`;
 - `GET /admin/nfts` and audited NFT/collectible transfer or revoke operations;
-- optional Stars endpoints only after their rules are defined;
+- Stars and Gram balance/ledger/catalogue endpoints, after their rules and abuse controls are defined;
+- a server-authoritative Premium entitlement that is automatically enabled for every account and cannot be sold or expire;
 - `GET /admin/identifiers`;
 - `GET /admin/audit-log`;
 - `GET /admin/system/health`;
@@ -88,5 +92,7 @@ Every endpoint must enforce permissions on the server, validate input, rate-limi
 - Admin sessions can be revoked independently.
 - Gift/NFT issuance and transfers are traceable, permission-checked and idempotent.
 - No KR coin balance or coin economy exists.
+- Every account receives the complete Krutogram Premium feature set at no cost.
+- Stars and Gram are separate systems and must never be silently merged.
 - Secrets never appear in logs, client bundles or API responses.
 - UI clearly distinguishes unavailable backend features from working controls.
