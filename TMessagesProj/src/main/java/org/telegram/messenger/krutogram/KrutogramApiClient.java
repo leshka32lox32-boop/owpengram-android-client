@@ -248,6 +248,13 @@ public final class KrutogramApiClient {
         });
     }
 
+    private static String getDeviceLabel() {
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String model = Build.MODEL == null ? "Android" : Build.MODEL.trim();
+        String label = (manufacturer + " " + model).trim();
+        return label.isEmpty() ? "Android" : label.substring(0, Math.min(80, label.length()));
+    }
+
     public void register(String countryCallingCode, String code, String password,
                          Callback<Account> callback) {
         if (isBlank(countryCallingCode) || !countryCallingCode.trim().matches("\\+[1-9][0-9]{0,2}") || isBlank(code) || password == null || password.length() < 8) {
@@ -259,6 +266,7 @@ public final class KrutogramApiClient {
             body.put("country_calling_code", countryCallingCode.trim());
             body.put("code", code.trim());
             body.put("password", password);
+            body.put("device_label", getDeviceLabel());
         } catch (JSONException impossible) {
             deliverError(callback, "Не удалось подготовить запрос.");
             return;
@@ -273,8 +281,9 @@ public final class KrutogramApiClient {
         }
         JSONObject body = new JSONObject();
         try {
-            body.put("account_number", accountNumber.trim().toUpperCase());
+            body.put("account_number", accountNumber.trim());
             body.put("password", password);
+            body.put("device_label", getDeviceLabel());
         } catch (JSONException impossible) {
             deliverError(callback, "Не удалось подготовить запрос.");
             return;
