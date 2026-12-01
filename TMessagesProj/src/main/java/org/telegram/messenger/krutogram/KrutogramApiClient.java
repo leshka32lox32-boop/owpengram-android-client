@@ -606,6 +606,30 @@ public final class KrutogramApiClient {
                 && chatId.matches("[A-Za-z0-9_-]+");
     }
 
+    /** Marks one incoming message as delivered to this device/account. */
+    public void markMessageDelivered(String chatId, String messageId,
+                                     Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)) {
+            deliverError(callback, "Некорректный идентификатор сообщения.");
+            return;
+        }
+        execute("POST", "/chats/" + chatId + "/messages/" + messageId
+                + "/delivered", null, callback);
+    }
+
+    /** Returns per-recipient delivery and read timestamps for a message. */
+    public void getMessageReceipts(String chatId, String messageId,
+                                   Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (!isValidChatId(chatId) || !isValidChatId(messageId)) {
+            deliverError(callback, "Некорректный идентификатор сообщения.");
+            return;
+        }
+        execute("GET", "/chats/" + chatId + "/messages/" + messageId
+                + "/receipts", null, callback);
+    }
+
     /** Edits a message authored by the current account. */
     public void editMessage(String chatId, String messageId, String newText,
                             Callback<JSONObject> callback) {
