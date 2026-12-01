@@ -89,22 +89,26 @@ Success response has the same account and session-token fields as registration.
 
 Default base URL is `http://127.0.0.1:8000`, suitable only when the API server is running on the same Android device. Configure a remote HTTPS URL through `setBaseUrl()` before using a hosted backend.
 
-## Stars, gifts and collectibles (implemented API)
+## Stars, Gram, gifts and collectibles (test implementation)
 
-Stars are the only active virtual currency in this milestone. They are server-authoritative and have no cash value, purchase, redemption or withdrawal flow. New Krutogram accounts receive a one-time 500-Star welcome test grant. Every balance change is written to an append-only ledger.
+Stars and Gram are separate server-authoritative virtual balances. They have no cash value and cannot be purchased, redeemed or withdrawn in this test milestone. New Krutogram accounts receive one-time test grants of 500 Stars and 1,000 Gram. Every grant, gift charge and transfer is written to an append-only currency ledger.
 
-- `GET /wallet` — balance and the latest 50 ledger entries.
+- `GET /wallet` — Stars and Gram balances plus the latest 50 combined ledger entries.
+- `POST /wallet/transfer` — atomically transfer Stars or Gram to another Krutogram account.
 - `GET /gifts/catalog` — active gift catalogue and Stars prices.
-- `GET /collectibles` — collectible gifts owned by the current account.
+- `GET /gifts/history` — gifts sent and received by the current account.
+- `GET /collectibles` — collectible gifts currently owned by the account.
 - `POST /chats/{chat_id}/gifts` — spend Stars and deliver a gift as a chat message. For group chats, include `recipient_account_number`.
 - `POST /collectibles/{instance_id}/transfer` — transfer an owned collectible to another account.
 - `GET /collectibles/{instance_id}/history` — inspect recorded ownership transfers.
 
-Gift delivery, Stars deduction, ownership assignment, chat message creation and the ledger entry are committed in one database transaction. Chat history includes a structured `gift` object. Collectibles are server-owned database records; this is not a blockchain integration and does not claim on-chain NFT status.
+Currency transfers use a single SQLite write transaction and reject self-transfers, unknown recipients, unsupported currencies and insufficient balances. Gift delivery, Stars deduction, ownership assignment, chat message creation and the ledger entry are committed in one database transaction. Chat history includes a structured `gift` object.
 
-The Android API client exposes `getWallet()`, `getGiftCatalog()`, `getCollectibles()`, `sendGift()` and `transferCollectible()`. These methods are ready for a native wallet/gift screen. The REST endpoints can be exercised through FastAPI interactive docs at `/docs` after authenticating with a Bearer token.
+Collectibles are server-owned database records with rarity, owner and transfer history. They behave as in-app NFT-style items for this test build, but are not blockchain tokens and do not claim on-chain ownership.
 
-Gram remains disabled until its units, issuance, transferability and purpose are explicitly defined. There is no KR coin wallet and no casino/gambling feature.
+The Android test hub is available from the Krutogram login screen after successful login. It can display balances and transaction history, transfer Stars/Gram, browse and send gifts through a private chat, view gift history, transfer collectibles, and create/open REST-backed test chats. The Android API client exposes these operations natively.
+
+There is no KR coin wallet and no casino/gambling feature.
 
 ## Remaining backend and integration work
 
@@ -121,7 +125,7 @@ The native `KrutogramLoginView` is wired into `LoginActivity` for normal login m
 
 Krutogram will not have KR coins or a coin wallet. The existing backend source currently includes a legacy `coins` field in its account response; that is inherited backend behavior, not a product requirement. The Android client no longer models or displays a coin balance. The backend should remove or deprecate the field when its source is next updated.
 
-The product supports gifts, collectible/NFT-style items, Stars and Gram as distinct systems. Stars should follow the familiar Telegram-style digital balance concept for supported digital purchases and gifts, subject to Krutogram's own server-side rules. Gram is a separate product system; its precise purpose, issuance, spending and transfer rules are not yet specified and must not be guessed during implementation. Neither Stars nor Gram is a KR coin wallet. Gift/NFT issuance, ownership and transfers must be server-authoritative and auditable.
+The product supports gifts, collectible/NFT-style items, Stars and Gram as distinct systems. In the current test milestone, both currencies are virtual, have no cash value and support account-to-account transfers; Stars also pay for gifts. New accounts receive 500 test Stars and 1,000 test Gram. Future issuance and spending rules remain subject to product decisions. Neither Stars nor Gram is a KR coin wallet. Gift/NFT issuance, ownership and transfers must be server-authoritative and auditable.
 
 ## Product decision: Premium for everyone
 
