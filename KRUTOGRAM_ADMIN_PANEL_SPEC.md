@@ -16,14 +16,14 @@ Provide a separate, owner-controlled administration area for operating Krutogram
    - recent security and system events.
 2. **Users**
    - search by KR identifier, username, internal user ID;
-   - inspect account status, creation date, balances and linked identifiers;
+   - inspect account status, creation date, gift/NFT collection and linked identifiers;
    - suspend/restore accounts with a mandatory reason;
    - inspect active sessions and revoke them.
-3. **KR economy**
-   - inspect balances and transaction history;
-   - issue or remove KR only through a ledger transaction with an operator, reason and idempotency key;
-   - configure number issuance pricing and free-number limits;
-   - never edit a balance silently or directly in the database.
+3. **Gifts, NFTs and Stars**
+   - issue and manage gifts, collectible items and NFT-style assets;
+   - inspect ownership, collection history and transfers;
+   - configure gift catalogues, rarity metadata and availability;
+   - manage Stars separately if the product defines them as a points balance; do not introduce a KR coin wallet.
 4. **KR identifiers**
    - inspect issued identifiers and ownership;
    - review issuance history and bot-originated requests;
@@ -51,7 +51,7 @@ Provide a separate, owner-controlled administration area for operating Krutogram
 - Require a reason for sensitive actions and write an immutable audit event.
 - Use HTTPS for all remote API traffic, rate limits, CSRF protection for any browser-based panel, and safe input validation.
 - Never put admin credentials, bot tokens, signing keys or server secrets in the Android APK or repository.
-- Use confirmation steps for destructive or financial actions; make balance changes append-only ledger entries with before/after values.
+- Use confirmation steps for destructive actions and collectible transfers; record every issue, transfer, revoke or moderation action in an append-only audit history.
 - Log actor ID, action, target ID, timestamp, request ID, outcome and reason; never log passwords or bearer tokens.
 
 ## Backend API milestones
@@ -63,7 +63,9 @@ The current API contract has no session token and no admin routes. Before the pa
 - `GET /admin/overview`;
 - `GET /admin/users` and `GET /admin/users/{id}`;
 - `POST /admin/users/{id}/suspend` and `POST /admin/users/{id}/restore`;
-- `GET /admin/ledger` and `POST /admin/ledger/adjustments`;
+- `GET /admin/gifts` and `POST /admin/gifts/issue`;
+- `GET /admin/nfts` and audited NFT/collectible transfer or revoke operations;
+- optional Stars endpoints only after their rules are defined;
 - `GET /admin/identifiers`;
 - `GET /admin/audit-log`;
 - `GET /admin/system/health`;
@@ -84,6 +86,7 @@ Every endpoint must enforce permissions on the server, validate input, rate-limi
 - A regular account cannot access any admin endpoint, even by manually crafting HTTP requests.
 - Each privileged action is permission-checked and audited server-side.
 - Admin sessions can be revoked independently.
-- KR balance changes are ledger-backed, traceable and idempotent.
+- Gift/NFT issuance and transfers are traceable, permission-checked and idempotent.
+- No KR coin balance or coin economy exists.
 - Secrets never appear in logs, client bundles or API responses.
 - UI clearly distinguishes unavailable backend features from working controls.
