@@ -1515,6 +1515,32 @@ async def get_gift_catalog() -> dict[str, Any]:
     } for row in rows]}
 
 
+@app.get("/gifts/history")
+async def get_gift_history(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute("""
+            SELECT gi.instance_id, gc.gift_id, gc.name, gc.emoji, gc.stars_price,
+                   gc.rarity, gi.from_user_id, sender.account_number,
+                   gi.owner_id, owner.account_number, gi.chat_id, gi.message_id, gi.created_at
+            FROM gift_instances gi
+            JOIN gift_catalog gc ON gc.gift_id=gi.gift_id
+            JOIN users sender ON sender.user_id=gi.from_user_id
+            JOIN users owner ON owner.user_id=gi.owner_id
+            WHERE gi.from_user_id=? OR gi.owner_id=?
+            ORDER BY gi.created_at DESC LIMIT 100
+        """, (user_id, user_id))
+        rows = await cur.fetchall()
+    return {"success": True, "gifts": [{
+        "instance_id": row[0], "gift_id": row[1], "name": row[2], "emoji": row[3],
+        "stars_price": int(row[4]), "rarity": row[5], "from_user_id": int(row[6]),
+        "from_account_number": row[7], "owner_id": int(row[8]),
+        "owner_account_number": row[9], "chat_id": row[10], "message_id": row[11],
+        "created_at": _iso_now(row[12]), "sent_by_me": int(row[6]) == user_id,
+        "owned_by_me": int(row[8]) == user_id,
+    } for row in rows]}
+
+
 @app.get("/collectibles")
 async def get_collectibles(session: dict[str, Any] = Depends(_current_session)) -> dict[str, Any]:
     async with aiosqlite.connect(DB_PATH) as con:
