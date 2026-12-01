@@ -177,6 +177,10 @@ async def _ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_chat_members_user
             ON chat_members(user_id, joined_at)
         """)
+        cur = await con.execute("PRAGMA table_info(chat_members)")
+        member_columns = {row[1] for row in await cur.fetchall()}
+        if "role" not in member_columns:
+            await con.execute("ALTER TABLE chat_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'")
         await con.execute("""
             CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY,
@@ -434,6 +438,18 @@ class CreatePrivateChatRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     body: str = Field(min_length=1, max_length=4096)
 
+class CreateGroupRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=128)
+    member_account_numbers: list[str] = Field(default_factory=list, max_length=199)
+
+
+class AddGroupMembersRequest(BaseModel):
+    member_account_numbers: list[str] = Field(min_length=1, max_length=199)
+
+
+class RenameGroupRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=128)
+
 
 async def _require_chat_member(con: aiosqlite.Connection, chat_id: str, user_id: int) -> None:
     cur = await con.execute(
@@ -577,5 +593,162 @@ async def mark_chat_read(
         await con.execute("""
             UPDATE chat_members SET last_read_at=? WHERE chat_id=? AND user_id=?
         """, (now, chat_id, int(session["user_id"])))
+        await con.commit()
+    return {"success": True}
+
+
+async def _require_group_manager(con: aiosqlite.Connection, chat_id: str, user_id: int) -> None:
+    cur = await con.execute("""
+        SELECT cm.role FROM chat_members cm
+        JOIN chats c ON c.id=cm.chat_id
+        WHERE cm.chat_id=? AND cm.user_id=? AND c.chat_type='group'
+    """, (chat_id, user_id))
+    row = await cur.fetchone()
+    if row is None or row[0] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Недостаточно прав администратора группы.")
+
+
+@app.post("/groups")
+async def create_group(
+    data: CreateGroupRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    owner_id = int(session["user_id"])
+    numbers = list(dict.fromkeys(item.strip() for item in data.member_account_numbers))
+    async with aiosqlite.connect(DB_PATH) as con:
+        member_ids = [owner_id]
+        for number in numbers:
+            if not number.startswith("+") or not number[1:].isdigit() or not 11 <= len(number[1:]) <= 13:
+                raise HTTPException(status_code=422, detail="Некорректный номер участника.")
+            cur = await con.execute("SELECT user_id FROM users WHERE account_number=?", (number,))
+            row = await cur.fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Один из аккаунтов не найден.")
+            member_id = int(row[0])
+            if member_id not in member_ids:
+                member_ids.append(member_id)
+        if len(member_ids) < 2:
+            raise HTTPException(status_code=422, detail="Для группы нужен хотя бы один другой участник.")
+        chat_id = uuid.uuid4().hex
+        now = int(time.time())
+        await con.execute(
+            "INSERT INTO chats(id, chat_type, title, created_at) VALUES (?, 'group', ?, ?)",
+            (chat_id, data.title.strip(), now),
+        )
+        await con.executemany("""
+            INSERT INTO chat_members(chat_id, user_id, joined_at, role)
+            VALUES (?, ?, ?, ?)
+        """, [(chat_id, member_id, now, "owner" if member_id == owner_id else "member")
+              for member_id in member_ids])
+        await con.commit()
+    return {"success": True, "chat": {"id": chat_id, "type": "group", "title": data.title.strip(),
+                                      "member_count": len(member_ids)}}
+
+
+@app.post("/groups/{chat_id}/members")
+async def add_group_members(
+    chat_id: str,
+    data: AddGroupMembersRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    user_id = int(session["user_id"])
+    numbers = list(dict.fromkeys(item.strip() for item in data.member_account_numbers))
+    now = int(time.time())
+    added = 0
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_group_manager(con, chat_id, user_id)
+        for number in numbers:
+            if not number.startswith("+") or not number[1:].isdigit() or not 11 <= len(number[1:]) <= 13:
+                raise HTTPException(status_code=422, detail="Некорректный номер участника.")
+            cur = await con.execute("SELECT user_id FROM users WHERE account_number=?", (number,))
+            row = await cur.fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Один из аккаунтов не найден.")
+            try:
+                await con.execute("""
+                    INSERT INTO chat_members(chat_id, user_id, joined_at, role)
+                    VALUES (?, ?, ?, 'member')
+                """, (chat_id, int(row[0]), now))
+                added += 1
+            except aiosqlite.IntegrityError:
+                continue
+        await con.commit()
+    return {"success": True, "added": added}
+
+
+@app.get("/groups/{chat_id}/members")
+async def list_group_members(
+    chat_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, Any]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("""
+            SELECT u.account_number, u.display_name, cm.role, cm.joined_at
+            FROM chat_members cm JOIN users u ON u.user_id=cm.user_id
+            JOIN chats c ON c.id=cm.chat_id
+            WHERE cm.chat_id=? AND c.chat_type='group'
+            ORDER BY CASE cm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, cm.joined_at
+        """, (chat_id,))
+        rows = await cur.fetchall()
+        if not rows:
+            raise HTTPException(status_code=404, detail="Группа не найдена.")
+    return {"success": True, "members": [{
+        "account_number": row[0], "display_name": row[1] or "",
+        "role": row[2], "joined_at": _iso_now(row[3]),
+    } for row in rows]}
+
+
+@app.patch("/groups/{chat_id}")
+async def rename_group(
+    chat_id: str,
+    data: RenameGroupRequest,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_group_manager(con, chat_id, int(session["user_id"]))
+        await con.execute("UPDATE chats SET title=? WHERE id=?", (data.title.strip(), chat_id))
+        await con.commit()
+    return {"success": True}
+
+
+@app.delete("/groups/{chat_id}/members/{account_number}")
+async def remove_group_member(
+    chat_id: str,
+    account_number: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_group_manager(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("SELECT user_id FROM users WHERE account_number=?", (account_number,))
+        target = await cur.fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден.")
+        if int(target[0]) == int(session["user_id"]):
+            raise HTTPException(status_code=400, detail="Владелец должен передать права или удалить группу.")
+        cur = await con.execute(
+            "DELETE FROM chat_members WHERE chat_id=? AND user_id=? AND role<>'owner'",
+            (chat_id, int(target[0])),
+        )
+        await con.commit()
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Участник не найден.")
+    return {"success": True}
+
+
+@app.post("/groups/{chat_id}/leave")
+async def leave_group(
+    chat_id: str,
+    session: dict[str, Any] = Depends(_current_session),
+) -> dict[str, bool]:
+    async with aiosqlite.connect(DB_PATH) as con:
+        await _require_chat_member(con, chat_id, int(session["user_id"]))
+        cur = await con.execute("SELECT role FROM chat_members WHERE chat_id=? AND user_id=?",
+                                (chat_id, int(session["user_id"])))
+        row = await cur.fetchone()
+        if row and row[0] == "owner":
+            raise HTTPException(status_code=400, detail="Владелец не может покинуть группу без передачи прав.")
+        await con.execute("DELETE FROM chat_members WHERE chat_id=? AND user_id=?",
+                          (chat_id, int(session["user_id"])))
         await con.commit()
     return {"success": True}
