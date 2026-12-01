@@ -497,6 +497,118 @@ public final class KrutogramApiClient {
     }
 
 
+    /** Loads Stars and Gram balances plus recent ledger entries. */
+    public void getWallet(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/wallet", null, callback);
+    }
+
+    /** Transfers Stars or Gram to another Krutogram account. */
+    public void transferCurrency(String recipientAccountNumber, String currency, long amount,
+                                 Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(recipientAccountNumber)
+                || !recipientAccountNumber.trim().matches("\\+[1-9][0-9]{10,12}")
+                || (!"STARS".equalsIgnoreCase(currency) && !"GRAM".equalsIgnoreCase(currency))
+                || amount <= 0) {
+            deliverError(callback, "Проверь номер получателя, валюту и сумму перевода.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("recipient_account_number", recipientAccountNumber.trim());
+            body.put("currency", currency.trim().toUpperCase(java.util.Locale.US));
+            body.put("amount", amount);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить перевод.");
+            return;
+        }
+        execute("POST", "/wallet/transfer", body, callback);
+    }
+
+    /** Loads the server-authoritative gift catalogue. */
+    public void getGiftCatalog(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        execute("GET", "/gifts/catalog", null, callback);
+    }
+
+    /** Sends a gift purchased with Stars. */
+    public void sendGift(String recipientAccountNumber, String giftType, String message,
+                         Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(recipientAccountNumber)
+                || !recipientAccountNumber.trim().matches("\\+[1-9][0-9]{10,12}")
+                || isBlank(giftType) || giftType.length() > 32
+                || (message != null && message.length() > 256)) {
+            deliverError(callback, "Проверь получателя, подарок и подпись.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("recipient_account_number", recipientAccountNumber.trim());
+            body.put("gift_type", giftType.trim());
+            body.put("message", message == null ? "" : message);
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить подарок.");
+            return;
+        }
+        execute("POST", "/gifts/send", body, callback);
+    }
+
+    public void getGifts(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/gifts", null, callback);
+    }
+
+    public void getNfts(Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        execute("GET", "/nfts", null, callback);
+    }
+
+    public void transferNft(String nftId, String recipientAccountNumber,
+                            Callback<JSONObject> callback) {
+        if (callback == null) return;
+        if (getSessionToken() == null) {
+            deliverError(callback, "Нет активной сессии Krutogram.");
+            return;
+        }
+        if (isBlank(nftId) || nftId.length() > 64
+                || !nftId.matches("[A-Za-z0-9_-]+")
+                || isBlank(recipientAccountNumber)
+                || !recipientAccountNumber.trim().matches("\\+[1-9][0-9]{10,12}")) {
+            deliverError(callback, "Проверь NFT и номер получателя.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("recipient_account_number", recipientAccountNumber.trim());
+        } catch (JSONException impossible) {
+            deliverError(callback, "Не удалось подготовить передачу NFT.");
+            return;
+        }
+        execute("POST", "/nfts/" + nftId + "/transfer", body, callback);
+    }
+
     /** Uploads an image or document as a chat message with an optional caption. */
     public void uploadAttachment(String chatId, File file, String caption,
                                  Callback<JSONObject> callback) {
