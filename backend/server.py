@@ -701,6 +701,9 @@ async def mark_chat_read(
             UPDATE chat_members SET last_read_at=? WHERE chat_id=? AND user_id=?
         """, (now, chat_id, int(session["user_id"])))
         await con.commit()
+    await chat_socket_hub.publish(chat_id, {"type": "chat.read",
+                                            "user_id": int(session["user_id"]),
+                                            "read_at": _iso_now(now)})
     return {"success": True}
 
 
@@ -812,7 +815,11 @@ async def add_message_reaction(
             WHERE message_id=? GROUP BY reaction ORDER BY reaction
         """, (message_id,))
         rows = await cur.fetchall()
-    return {"success": True, "reactions": [{"reaction": row[0], "count": row[1]} for row in rows]}
+    reactions = [{"reaction": row[0], "count": row[1]} for row in rows]
+    await chat_socket_hub.publish(chat_id, {"type": "message.reactions",
+                                            "message_id": message_id,
+                                            "reactions": reactions})
+    return {"success": True, "reactions": reactions}
 
 
 @app.delete("/chats/{chat_id}/messages/{message_id}/reactions/{reaction}")
