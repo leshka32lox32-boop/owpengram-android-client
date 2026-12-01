@@ -247,6 +247,8 @@ public final class KrutogramApiClient {
 
     private void executeAccount(String path, JSONObject body, Callback<Account> callback) {
         if (callback == null) return;
+        // A fresh login/registration attempt must never inherit another account's session.
+        clearLocalSession();
         execute("POST", path, body, new Callback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
