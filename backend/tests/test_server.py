@@ -112,6 +112,47 @@ def test_registration_login_sessions_and_logout(tmp_path, monkeypatch):
     run(scenario())
 
 
+def test_login_rate_limit_blocks_repeated_password_guesses(tmp_path, monkeypatch):
+    async def scenario():
+        db_path = tmp_path / "krutogram-login-limit.db"
+        monkeypatch.setattr(api, "DB_PATH", db_path)
+        await api._ensure_schema()
+        async with aiosqlite.connect(db_path) as con:
+            await con.execute(
+                "INSERT INTO users(user_id, username, display_name) VALUES (?, ?, ?)",
+                (88, "rate_limited_user", "Rate Limited"),
+            )
+            await con.execute(
+                "INSERT INTO app_link_codes(code, user_id, expires_at, used) VALUES (?, ?, ?, 0)",
+                ("88776655", 88, 4_000_000_000),
+            )
+            await con.commit()
+
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            registered = await client.post("/auth/register", json={
+                "country_calling_code": "+44",
+                "code": "88776655",
+                "password": "correct-test-password",
+            })
+            assert registered.status_code == 200
+            number = registered.json()["account"]["account_number"]
+            payload = {"account_number": number, "password": "incorrect-password"}
+            for _ in range(api.AUTH_MAX_ATTEMPTS):
+                response = await client.post("/auth/login", json=payload)
+                assert response.status_code == 401
+            blocked = await client.post("/auth/login", json=payload)
+            assert blocked.status_code == 429
+
+            async with aiosqlite.connect(db_path) as con:
+                cur = await con.execute("SELECT blocked_until FROM auth_attempts")
+                rows = await cur.fetchall()
+            assert len(rows) == 1
+            assert rows[0][0] is not None
+
+    run(scenario())
+
+
 def test_message_edit_delete_forward_and_reactions(tmp_path, monkeypatch):
     async def scenario():
         db_path = tmp_path / "krutogram-message-actions.db"
