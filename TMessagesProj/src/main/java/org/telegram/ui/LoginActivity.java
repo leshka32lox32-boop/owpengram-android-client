@@ -10243,6 +10243,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             api.getSessions(new KrutogramApiClient.Callback<org.json.JSONArray>() {
                 @Override
                 public void onSuccess(org.json.JSONArray sessions) {
+                    if (getParentActivity() == null) return;
                     ArrayList<String> labels = new ArrayList<>();
                     ArrayList<String> ids = new ArrayList<>();
                     ArrayList<Boolean> current = new ArrayList<>();
@@ -10277,6 +10278,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                             api.revokeSession(selectedId, new KrutogramApiClient.Callback<org.json.JSONObject>() {
                                                 @Override
                                                 public void onSuccess(org.json.JSONObject result) {
+                                                    if (getParentActivity() == null) return;
                                                     statusView.setText("Сессия устройства завершена.");
                                                     showSessions();
                                                 }
