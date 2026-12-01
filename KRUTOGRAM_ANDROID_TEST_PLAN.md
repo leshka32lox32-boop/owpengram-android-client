@@ -15,7 +15,7 @@ Its current instrumentation tests cover Telegram networking/database/native
 scheme behavior. A Krutogram-specific instrumentation test class now covers six
 local behaviors: HTTPS base URLs, loopback HTTP, rejection of remote cleartext
 HTTP, rejection of unsupported URL components/schemes, legacy plaintext-token
-cleanup, and local-session material cleanup. These tests have been added but have
+cleanup, local-session material cleanup, and preservation of the last valid server URL after a rejected URL. These tests have been added but have
 not yet been executed on an Android device or CI runner.
 
 ## Required test cases
