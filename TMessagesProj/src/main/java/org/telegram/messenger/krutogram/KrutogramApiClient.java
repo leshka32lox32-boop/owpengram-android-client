@@ -211,6 +211,32 @@ public final class KrutogramApiClient {
         execute("GET", "/health", null, callback);
     }
 
+    /** Loads the server-maintained complete country/calling-code catalogue. */
+    public void getCountries(Callback<org.json.JSONArray> callback) {
+        if (callback == null) return;
+        execute("GET", "/meta/countries", null, new Callback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                if (!result.optBoolean("success", false)) {
+                    deliverError(callback, result.optString(
+                            "message", "Не удалось загрузить список стран."));
+                    return;
+                }
+                org.json.JSONArray countries = result.optJSONArray("countries");
+                if (countries == null || countries.length() == 0) {
+                    deliverError(callback, "Сервер вернул пустой список стран.");
+                    return;
+                }
+                callback.onSuccess(countries);
+            }
+
+            @Override
+            public void onError(ApiException error) {
+                callback.onError(error);
+            }
+        });
+    }
+
     public void register(String countryCallingCode, String code, String password,
                          Callback<Account> callback) {
         if (isBlank(countryCallingCode) || !countryCallingCode.trim().matches("\\+[1-9][0-9]{0,2}") || isBlank(code) || password == null || password.length() < 8) {
