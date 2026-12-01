@@ -95,6 +95,8 @@ public final class KrutogramApiClient {
     public KrutogramApiClient(Context context) {
         preferences = context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // Remove tokens written by the earlier plaintext implementation.
+        preferences.edit().remove(LEGACY_PLAINTEXT_TOKEN_KEY).apply();
     }
 
     public String getBaseUrl() {
