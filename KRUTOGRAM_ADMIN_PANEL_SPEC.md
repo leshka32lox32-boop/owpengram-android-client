@@ -1,3 +1,7 @@
+## Account number format (current product rule)
+
+Krutogram does **not** use a `KR-` prefix or a special KR-number namespace. Each account receives a synthetic, globally unique account number made from a selected country's international calling code (for example `+44`) followed by randomly generated digits. The number is generated and reserved by the Krutogram server during registration; the client must never invent it locally. Use a complete country/calling-code selector, validate that the prefix is an officially assigned international calling code, and enforce uniqueness with a database constraint plus collision retry. Keep the complete number in international form (leading `+`, then digits; at most 15 digits after `+`). These are **Krutogram account IDs only**: they are not real telephone subscriptions, cannot receive SMS or calls, and must never trigger telecom verification or contact-number ownership assumptions. The Telegram bot may issue the one-time account-link code, but the server generates the final account number.
+
 # Krutogram Admin Panel — implementation specification
 
 ## Status
@@ -28,8 +32,8 @@ Provide a separate, owner-controlled administration area for operating Krutogram
    - show Premium as enabled for every account by default, with no payment, subscription expiry or paid-only tier;
    - do not introduce a KR coin wallet.
 4. **international account numbers**
-   - inspect issued identifiers and ownership;
-   - review issuance history and bot-originated requests;
+   - inspect generated account numbers and ownership;
+   - review number-generation history and bot-originated link-code requests;
    - revoke or reassign only through an audited workflow.
 5. **Moderation**
    - review reports and account restrictions;
@@ -118,7 +122,7 @@ Every endpoint must enforce permissions on the server, validate input, rate-limi
 - The number is an internal Krutogram account identifier only. It is **not** a real carrier number, does not require a SIM/eSIM, SMS delivery, phone ownership or Telegram account, and must never be used to call or message a real phone.
 - Enforce uniqueness in the database with a unique constraint and retry generation on collision. Return the assigned `account_number` after successful registration; login uses that exact number plus the account password.
 - Store the selected `country_calling_code` and generated `account_number` as separate server fields. Keep the calling-code catalogue versioned and sourced from an authoritative international numbering list; country labels/flags are display metadata, not identity.
-- Do not call these identifiers “KR numbers” or “KR identifiers”. The account number is simply the Krutogram number.
+- Do not call these identifiers “generated account numbers” or “generated account numbers”. The account number is simply the Krutogram number.
 
 
 ## Explicitly excluded
