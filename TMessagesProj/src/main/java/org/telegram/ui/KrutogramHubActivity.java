@@ -64,6 +64,11 @@ public class KrutogramHubActivity extends BaseFragment {
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        addSection("Чаты");
+        chatsText = addInfo("Загружаем чаты…");
+        addButton("Создать личный чат", this::createChat);
+        addButton("Обновить список чатов", this::loadChats);
+
         addSection("Баланс");
         walletText = addInfo("Загружаем Stars и Gram…");
         addButton("Обновить баланс", this::loadWallet);
@@ -79,11 +84,6 @@ public class KrutogramHubActivity extends BaseFragment {
         addSection("NFT-коллекция");
         nftsText = addInfo("Загружаем коллекцию…");
         addButton("Обновить NFT", this::loadNfts);
-
-        addSection("Чаты");
-        chatsText = addInfo("Загружаем чаты…");
-        addButton("Создать чат по номеру", this::createChat);
-        addButton("Обновить чаты", this::loadChats);
 
         addInfo("Тестовый интерфейс Krutogram. Данные и операции проверяются сервером.");
         fragmentView = scroll;
