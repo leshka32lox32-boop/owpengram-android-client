@@ -10186,6 +10186,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         hubView.setVisibility(VISIBLE);
                         statusView.setText("Сессия Krutogram активна.");
                         accountField.setText(account.accountNumber);
+                        LoginActivity.this.presentFragment(new KrutogramHubActivity());
                     }
 
                     @Override
@@ -10257,7 +10258,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     logoutView.setVisibility(VISIBLE);
                     sessionsView.setVisibility(VISIBLE);
                     hubView.setVisibility(VISIBLE);
-                    statusView.setText("Авторизация подтверждена. Открой тестовый Krutogram ниже.");
+                    statusView.setText("Авторизация подтверждена. Открываем Krutogram…");
+                    LoginActivity.this.presentFragment(new KrutogramHubActivity());
                 }
 
                 @Override
