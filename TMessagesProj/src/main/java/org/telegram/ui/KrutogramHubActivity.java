@@ -351,49 +351,11 @@ public class KrutogramHubActivity extends BaseFragment {
     }
 
     private void openChat(String chatId) {
-        api.getMessages(chatId, 50, null, new KrutogramApiClient.Callback<JSONObject>() {
-            @Override
-            public void onSuccess(JSONObject result) {
-                JSONArray messages = result.optJSONArray("messages");
-                StringBuilder text = new StringBuilder();
-                if (messages != null) {
-                    for (int i = 0; i < messages.length(); i++) {
-                        JSONObject message = messages.optJSONObject(i);
-                        if (message != null) text.append(message.optString("body")).append("\n\n");
-                    }
-                }
-                EditText input = new EditText(getParentActivity());
-                input.setSingleLine(true);
-                input.setHint("Сообщение");
-                LinearLayout layout = new LinearLayout(getParentActivity());
-                layout.setOrientation(LinearLayout.VERTICAL);
-                TextView history = new TextView(getParentActivity());
-                history.setText(text.length() == 0 ? "Пока нет сообщений." : text.toString());
-                history.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-                history.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12),
-                        AndroidUtilities.dp(16), AndroidUtilities.dp(12));
-                layout.addView(history);
-                layout.addView(input);
-                new AlertDialog.Builder(getParentActivity())
-                        .setTitle("Krutogram · чат")
-                        .setView(layout)
-                        .setNegativeButton("Закрыть", null)
-                        .setPositiveButton("Отправить", (dialog, which) -> {
-                            String body = input.getText().toString().trim();
-                            if (!body.isEmpty()) {
-                                api.sendMessage(chatId, body, callback(sent -> {
-                                    openChat(chatId);
-                                    loadChats();
-                                }));
-                            }
-                        })
-                        .show();
-            }
-            @Override
-            public void onError(KrutogramApiClient.ApiException error) {
-                showMessage("Чат", error.getMessage());
-            }
-        });
+        if (chatId == null || chatId.trim().isEmpty()) {
+            showMessage("Чат", "Сервер не вернул идентификатор чата.");
+            return;
+        }
+        presentFragment(new KrutogramChatActivity(chatId));
     }
 
     private <T> KrutogramApiClient.Callback<T> callback(java.util.function.Consumer<T> success) {
