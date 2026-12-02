@@ -36,14 +36,14 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        tools:replace="android:icon,android:roundIcon"
+        tools:replace="android:icon,android:roundIcon,android:supportsRtl"
         android:label="@string/AppName"
         android:theme="@style/Theme.TMessages.Start"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:supportsRtl="false"
         android:requestLegacyExternalStorage="true"
-        tools:replace="android:supportsRtl">
+        >
 
         <activity-alias
             android:enabled="false"
