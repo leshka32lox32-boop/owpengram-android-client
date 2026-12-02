@@ -96,6 +96,9 @@
 
     <application
         android:name="org.telegram.messenger.ApplicationLoader"
+        android:label="@string/AppName"
+        android:icon="@mipmap/krutogram_launcher"
+        android:roundIcon="@mipmap/krutogram_launcher"
         android:allowBackup="true"
         android:restoreAnyVersion="true"
         android:backupAgent=".BackupAgent"
@@ -117,6 +120,9 @@
             android:enabled="true"
             android:name="org.telegram.messenger.DefaultIcon"
             android:targetActivity="org.telegram.ui.LaunchActivity"
+            android:label="@string/AppName"
+            android:icon="@mipmap/krutogram_launcher"
+            android:roundIcon="@mipmap/krutogram_launcher"
             android:exported="true">
 
             <intent-filter>
