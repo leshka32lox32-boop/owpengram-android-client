@@ -407,9 +407,9 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
             startPressed = true;
-            presentFragment(new ServerSelectFragment());
-            // Reset so the button works again if the user navigates back from the
-            // server picker (ServerSelectFragment is pushed on top, not finishing intro).
+            // Krutogram uses its own REST identity service and does not require
+            // choosing or connecting to a Telegram/OwpenGram MTProto server.
+            presentFragment(new LoginActivity(), true);
             startPressed = false;
         });
 
