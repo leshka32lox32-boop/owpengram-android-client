@@ -1908,7 +1908,7 @@
     <string name="ALongTimeAgo">last seen a long time ago</string>
     <string name="NewMessageTitle">New Message</string>
     <string name="InviteFriendsHelp">Select contacts to invite them to Krutogram</string>
-    <string name="InviteToTelegram">INVITE TO OWPENGRAM</string>
+    <string name="InviteToTelegram">INVITE TO KRUTOGRAM</string>
     <string name="ShareTelegram2">Share Krutogram</string>
     <string name="UpdateContactsTitle">Update contacts?</string>
     <string name="UpdateContactsMessage">Krutogram has detected many unsynced contacts, would you like to sync them now? Choose \'OK\' if you\'re using your own device, SIM card and Google account.</string>
@@ -2481,7 +2481,7 @@
     <string name="TelegramFAQ">Telegram FAQ</string>
     <string name="TelegramFaq">Telegram FAQ</string>
     <string name="TelegramFeatures">Telegram Features</string>
-    <string name="TelegramFeaturesUrl">https://t.me/KrutogramTips</string>
+    <string name="TelegramFeaturesUrl">https://t.me/OwpenGramTips</string>
     <string name="AddAccount">Add Account</string>
     <string name="SwitchAccountHint">"Long tap to switch accounts"</string>
     <string name="SelectAccount">Select Account</string>
