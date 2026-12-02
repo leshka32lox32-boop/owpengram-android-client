@@ -45,11 +45,11 @@ jobs:
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Build Krutogram debug APK
-        run: ./gradlew :TMessagesProj:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: ./gradlew :TMessagesProj_AppStandalone:assembleAfatDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: krutogram-debug-apk
-          path: TMessagesProj/build/outputs/apk/debug/*.apk
+          path: TMessagesProj_AppStandalone/build/outputs/apk/afat/debug/*.apk
           if-no-files-found: error
           retention-days: 7
