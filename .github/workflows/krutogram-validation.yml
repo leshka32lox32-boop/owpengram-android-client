@@ -1,4 +1,5 @@
 name: Krutogram validation
+# Re-run after standalone manifest fix
 
 on:
   push:
