@@ -67,6 +67,7 @@ public class KrutogramHubActivity extends BaseFragment {
         addSection("Чаты");
         chatsText = addInfo("Загружаем чаты…");
         addButton("Создать личный чат", this::createChat);
+        addButton("Создать группу", this::createGroup);
         addButton("Обновить список чатов", this::loadChats);
 
         addSection("Баланс");
@@ -338,6 +339,26 @@ public class KrutogramHubActivity extends BaseFragment {
             public void onError(KrutogramApiClient.ApiException error) {
                 if (chatsText != null) chatsText.setText("Ошибка чатов: " + error.getMessage());
             }
+        });
+    }
+
+    private void createGroup() {
+        prompt("Новая группа", "Название группы", title -> {
+            if (title.isEmpty()) {
+                showMessage("Группа", "Укажи название группы.");
+                return;
+            }
+            prompt("Участники", "Номера через запятую (+12345678901)", numbers -> {
+                JSONArray members = new JSONArray();
+                for (String value : numbers.split(",")) {
+                    String number = value.trim();
+                    if (!number.isEmpty()) members.put(number);
+                }
+                api.createGroup(title, members, callback(result -> {
+                    showMessage("Группа создана", "Группа «" + title + "» создана.");
+                    loadChats();
+                }));
+            });
         });
     }
 
